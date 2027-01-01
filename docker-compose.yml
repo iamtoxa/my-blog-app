@@ -1,0 +1,50 @@
+services:
+  api:
+    build:
+      context: .
+      target: api
+
+    restart: unless-stopped
+    environment:
+      API_PORT: '4000'
+      API_SECRET: ${API_SECRET:?Set API_SECRET}
+      DATABASE_PATH: /data/blog.sqlite
+    volumes:
+      - blog-data:/data
+    networks: [private]
+    healthcheck:
+      test: ['CMD', 'bun', '-e', "if (!(await fetch('http://127.0.0.1:4000/health')).ok) process.exit(1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+  web:
+    build:
+      context: .
+      target: web
+
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      WEB_PORT: '3000'
+      API_URL: http://api:4000
+      API_SECRET: ${API_SECRET:?Set API_SECRET}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
+      MCP_TOKEN: ${MCP_TOKEN:?Set MCP_TOKEN}
+    expose:
+      - '3000'
+    networks: [default, private]
+    healthcheck:
+      test: ['CMD', 'bun', '-e', "if (!(await fetch('http://127.0.0.1:3000/health')).ok) process.exit(1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+networks:
+  private:
+    internal: true
+volumes:
+  blog-data:

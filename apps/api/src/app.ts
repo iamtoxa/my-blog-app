@@ -1,0 +1,50 @@
+import { timingSafeEqual } from 'node:crypto'
+import { Elysia } from 'elysia'
+import { handleMcp } from './mcp'
+import type { Store } from './store'
+import { itemInput } from './validation'
+
+function error(status: number, error: string, headers?: HeadersInit) {
+  return Response.json({ error }, { status, headers })
+}
+
+function save(store: Store, body: unknown, id?: string) {
+  const invalid = 'Некорректные данные записи'
+  const parsed = itemInput.safeParse(body, {
+    error: issue => issue.code === 'unrecognized_keys' ? 'Неизвестные поля записи' : invalid,
+  })
+  if (!parsed.success) return error(400, parsed.error.issues[0]?.message ?? invalid)
+  if (id === undefined) return Response.json(store.create(parsed.data), { status: 201 })
+  return store.update(id, parsed.data) ?? error(404, 'Запись не найдена')
+}
+
+export function createApp(store: Store, secret: string) {
+  if (!secret.trim()) throw new Error('Не задан API_SECRET')
+  const expected = Buffer.from(`Bearer ${secret}`)
+
+  return new Elysia()
+    .onRequest(({ request }) => {
+      if (request.method === 'GET' && new URL(request.url).pathname === '/health') return
+      const auth = Buffer.from(request.headers.get('authorization') ?? '')
+      if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) {
+        return error(401, 'Требуется авторизация', { 'WWW-Authenticate': 'Bearer' })
+      }
+    })
+    .onError(({ code }) => {
+      if (code === 'PARSE') return error(400, 'Некорректный JSON')
+      if (code === 'NOT_FOUND') return error(404, 'Маршрут не найден')
+      return error(500, 'Внутренняя ошибка сервера')
+    })
+    .get('/health', () => ({ ok: true }))
+    .get('/api/items', () => store.list())
+    .post('/api/items', ({ body }) => save(store, body), { parse: 'json' })
+    .put('/api/items/:id', ({ body, params }) => save(store, body, params.id), { parse: 'json' })
+    .delete('/api/items/:id', ({ params }) => store.remove(params.id)
+      ? new Response(null, { status: 204 })
+      : error(404, 'Запись не найдена'))
+    .all('/mcp', ({ request }) => {
+      if (request.method !== 'POST') return error(405, 'Допустим только POST', { Allow: 'POST' })
+      return handleMcp(request, store)
+    }, { parse: 'none' })
+    .onStop(() => store.close())
+}

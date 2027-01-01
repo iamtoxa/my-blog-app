@@ -1,0 +1,9 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "tasks": {
+    "dev": { "persistent": true, "cache": false, "passThroughEnv": ["API_SECRET", "API_PORT", "API_URL", "DATABASE_PATH", "APP_PASSWORD", "MCP_TOKEN", "PUBLIC_ORIGIN", "DEMO_DATA", "LOCAL_DEV", "WEB_PORT"] },
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "check": { "dependsOn": ["^check"] },
+    "test": { "cache": false }
+  }
+}

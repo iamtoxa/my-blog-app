@@ -1,0 +1,18 @@
+{
+  "name": "@blog/api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun dist/index.js",
+    "build": "bun build --target=bun --packages external src/index.ts --outdir dist",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@blog/shared": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "elysia": "^1.4.0",
+    "zod": "^4.1.0"
+  }
+}

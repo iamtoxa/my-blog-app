@@ -1,0 +1,30 @@
+{
+  "name": "@blog/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run build && bun server/index.ts",
+    "start": "bun server/index.ts",
+    "build": "vite build",
+    "check": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@blog/shared": "workspace:*",
+    "@fontsource-variable/manrope": "^5.2.6",
+    "@tanstack/react-query": "^5.90.0",
+    "lucide-react": "^0.562.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "zustand": "^5.0.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "sass": "^1.93.0",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.6"
+  }
+}

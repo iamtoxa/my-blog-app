@@ -1,0 +1,19 @@
+{
+  "name": "pero",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "bun run dev.ts",
+    "build": "turbo run build",
+    "check": "tsc --noEmit && turbo run check",
+    "smoke": "bun run build && bun run smoke.ts",
+    "test": "turbo run test"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "playwright-core": "1.66.1",
+    "turbo": "^2.11.19",
+    "typescript": "~5.9.3"
+  }
+}

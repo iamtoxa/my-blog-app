@@ -1,0 +1,15 @@
+{
+  "include": ["*.ts"],
+  "compilerOptions": {
+    "moduleDetection": "force",
+    "target": "ESNext",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "types": ["bun"],
+    "verbatimModuleSyntax": true
+  }
+}

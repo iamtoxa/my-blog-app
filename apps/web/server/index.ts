@@ -1,0 +1,32 @@
+import { createBff } from './bff'
+
+const env = Bun.env
+const local = env.LOCAL_DEV === 'true'
+const bff = createBff({
+  api: new URL(env.API_URL!).origin, origin: new URL(env.PUBLIC_ORIGIN!).origin,
+  secret: env.API_SECRET!, password: env.APP_PASSWORD || '', token: env.MCP_TOKEN!, local,
+})
+const dist = new URL('../dist/', import.meta.url)
+const server = Bun.serve({
+  port: Number(env.WEB_PORT || 3000), hostname: local ? '127.0.0.1' : '0.0.0.0',
+  maxRequestBodySize: 1024 * 1024,
+  async fetch(req) {
+    const path = new URL(req.url).pathname
+    if (path === '/health') return Response.json({ ok: true })
+    if (path.startsWith('/api/') || path === '/mcp') {
+      const response = await bff(req)
+      response.headers.set('cache-control', 'no-store')
+      return response
+    }
+    if (path === '/' || /^\/(?:assets|art)\/[\w.-]+\.(?:css|js|woff2|svg)$/.test(path) || path === '/logo.svg') {
+      const file = Bun.file(new URL(path === '/' ? 'index.html' : path.slice(1), dist))
+      if (await file.exists()) return new Response(file, { headers: {
+        'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
+        'X-Content-Type-Options': 'nosniff',
+        'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      } })
+    }
+    return new Response(null, { status: 404 })
+  },
+})
+console.log(`Перо: ${server.url}`)
