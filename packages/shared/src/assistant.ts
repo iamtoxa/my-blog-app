@@ -1,5 +1,6 @@
 import type { Actor } from './index'
 import { inboxRoute } from './inbox'
+import { reviewRoute } from './review'
 
 export const assistantCategories = ['sync', 'idea', 'analysis', 'experiment', 'milestone', 'question', 'task', 'warning'] as const
 export const assistantStatuses = ['started', 'progress', 'completed', 'partial', 'failed', 'needs_action', 'info', 'cancelled'] as const
@@ -27,7 +28,7 @@ export type AssistantDetail = { event: AssistantEvent; related: AssistantLink[];
 // Session routes are deliberately absent from the MCP registry, even for the full MCP token.
 export function ownerRoute(method: string, path: string) {
   const base = '/api/v2/assistant/'
-  if (!path.startsWith(base)) return
+  if (!path.startsWith(base)) return reviewRoute(method, path)
   const target = path.slice(base.length)
   if (target.startsWith('requests')) return inboxRoute(method, path)
   if (method === 'POST') {

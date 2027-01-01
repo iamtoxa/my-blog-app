@@ -1,6 +1,7 @@
-import { canProduce, inboxRoutes, inboxScopes, isInboxOperation, routes, type InboxRoute, type Operation } from '@blog/shared'
+import { canProduce, inboxRoutes, inboxScopes, isInboxOperation, reviewRoutes, routes, type InboxRoute, type Operation, type ReviewRoute } from '@blog/shared'
 import { z } from 'zod'
 import { ownerInputs } from './inbox-owner'
+import { reviewInputs } from './review'
 import { tools } from './mcp'
 
 export const producerContracts = tools.filter(tool => isInboxOperation(tool.name)).map(tool => ({
@@ -19,7 +20,14 @@ export function openapi(restricted = false) {
     return { rest, name: `owner_inbox_${name}`, producer: false, scope: 'assistant:owner',
       description: `Диалог владельца · ${name}`, inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }) as typeof tools[number]['inputSchema'] }
   })
-  for (const tool of [...contracts, ...owner]) {
+  const reviews = (Object.keys(reviewRoutes) as ReviewRoute[]).map(name => {
+    const rest = reviewRoutes[name]
+    const input = name === 'queue' ? reviewInputs.queue : name === 'apply' ? reviewInputs.apply.extend({ id: z.uuid() })
+      : reviewInputs.undo.extend({ id: z.uuid(), reviewId: z.uuid() })
+    return { rest, name: `owner_review_${name}`, producer: false, scope: 'items:owner', description: rest.description,
+      inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }) as typeof tools[number]['inputSchema'] }
+  })
+  for (const tool of [...contracts, ...owner, ...reviews]) {
     if (restricted && !tool.producer) continue
     const { method, path } = tool.rest
     const parameters: object[] = []

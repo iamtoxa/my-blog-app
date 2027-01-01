@@ -98,7 +98,7 @@ test('V2 WAL fixture with 7 ideas, 7 posts and 17 measurements survives migratio
     const original = rows(db)
     migrate(db, path)
     migrate(db, path)
-    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 4 })
+    expect(db.query('PRAGMA user_version').get()).toEqual({ user_version: 5 })
     expect(db.query('PRAGMA foreign_key_check').all()).toEqual([])
     expect(rows(db)).toEqual(original)
     const copies = readdirSync(dir).filter(name => name.includes('.pre-v3-') && name.endsWith('.sqlite'))

@@ -1,6 +1,7 @@
 import { matchRoute, ownerRoute, type Actor } from '@blog/shared'
 import { markEvents } from './assistant'
 import { ownerInbox } from './inbox-owner'
+import { ownerReview } from './review'
 import { artifactFile } from './artifacts'
 import { pushRest } from './push'
 import { id } from './validation'
@@ -32,9 +33,11 @@ export async function rest(request: Request, store: Store, actor: Actor) {
     const owner = ownerRoute(request.method, pathname)
     if (owner) {
       if (actor !== 'owner' || request.headers.get('x-pero-actor') !== 'owner') fail('FORBIDDEN', 'Нужна сессия владельца')
-      if (owner.kind === 'inbox') {
+      if (owner.kind === 'inbox' || owner.kind === 'review') {
         const query = parseQuery(searchParams, owner.query)
-        return ownerInbox(store, owner.name, owner.id, request.method === 'GET' ? query : await request.json())
+        const input = request.method === 'GET' ? query : await request.json()
+        return owner.kind === 'review' ? ownerReview(store, owner.name, owner.id, owner.reviewId, input)
+          : ownerInbox(store, owner.name, owner.id, input)
       }
       if (search && !(owner.kind === 'file' && search === '?download=true')) fail('INVALID_ARGUMENT', 'Неизвестный параметр запроса')
       if (owner.kind === 'push') return pushRest(request, store)

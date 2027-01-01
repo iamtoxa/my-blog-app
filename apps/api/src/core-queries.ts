@@ -6,17 +6,17 @@ import { fail } from './domain'
 import { id } from './validation'
 
 export const v1Columns = 'id, title, notes, channel, date, time, status, createdAt'
-const columns = `${v1Columns}, updatedAt, revision, format, topicId, tags, hook, premise, priority,
+export const summaryColumns = `${v1Columns}, updatedAt, revision, format, topicId, tags, hook, premise, priority,
   decision, authorRating, decisionReason, productionStage, estimatedDurationSec, effortMinutes,
   origin, archivedAt, externalPlatform, externalAccountId, externalAccountHandle, externalMediaId,
   permalink, publishedAt, importedAt`
 
 type Summary = Omit<Card, 'script' | 'shotPlan' | 'references' | 'caption'>
-type SummaryRow = Omit<Summary, 'tags'> & { tags: string }
+export type SummaryRow = Omit<Summary, 'tags'> & { tags: string }
 type CardRow = SummaryRow & { script: string | null; shotPlan: string; references: string; caption: string | null }
 
 export function readCard(db: Database, itemId: string): Card {
-  const row = db.query<CardRow, [string]>(`SELECT ${columns}, script, shotPlan, "references", caption
+  const row = db.query<CardRow, [string]>(`SELECT ${summaryColumns}, script, shotPlan, "references", caption
     FROM items WHERE id = ?`).get(itemId)
   if (!row) fail('NOT_FOUND', 'Запись не найдена')
   return { ...row, tags: JSON.parse(row.tags), shotPlan: JSON.parse(row.shotPlan), references: JSON.parse(row.references) }
@@ -94,7 +94,7 @@ export function listCards(db: Database, { limit = 50, cursor, sort = 'created_de
     args.push(after.key, after.lastId)
   }
   const rows = db.query<SummaryRow & { sortKey: string | number }, (string | number)[]>(
-    `SELECT ${columns}, ${key} AS sortKey FROM items WHERE ${where.join(' AND ')}
+    `SELECT ${summaryColumns}, ${key} AS sortKey FROM items WHERE ${where.join(' AND ')}
      ORDER BY sortKey ${order}, id ${order} LIMIT ?`).all(...args, limit + 1)
   const last = rows[limit - 1]
   return {
@@ -103,6 +103,9 @@ export function listCards(db: Database, { limit = 50, cursor, sort = 'created_de
   }
 }
 
+export const commentColumns = `item_comments.*,
+  (SELECT undoneAt FROM item_reviews WHERE commentId = item_comments.id) AS withdrawnAt`
+
 export function listComments(db: Database, itemId: string, limit = 50, cursor?: string) {
   const { encode, after } = pagination({ itemId }, cursor)
   const args: (string | number)[] = [itemId]
@@ -110,7 +113,7 @@ export function listComments(db: Database, itemId: string, limit = 50, cursor?: 
     if (typeof after.key !== 'string') fail('INVALID_ARGUMENT', 'Некорректный курсор комментариев')
     args.push(after.key, after.lastId)
   }
-  const comments = db.query<ItemComment, (string | number)[]>(`SELECT * FROM item_comments WHERE itemId = ?
+  const comments = db.query<ItemComment, (string | number)[]>(`SELECT ${commentColumns} FROM item_comments WHERE itemId = ?
     ${after ? 'AND (createdAt, id) < (?, ?)' : ''} ORDER BY createdAt DESC, id DESC LIMIT ?`).all(...args, limit + 1)
   const last = comments[limit - 1]
   return { comments: comments.slice(0, limit), nextCursor: comments.length > limit ? encode(last.createdAt, last.id) : null }

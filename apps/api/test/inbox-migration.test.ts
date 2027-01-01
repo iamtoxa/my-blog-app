@@ -55,7 +55,7 @@ function verify(db: Database, version: number, original: ReturnType<typeof rows>
     'inbox_fifo', 'inbox_single_claim'].map(name => ({ name })))
 }
 
-test('V3 WAL → V4: one verified backup, idempotent restart and independent restore with intact history and PDF', async () => {
+test('V3 WAL → V5: one verified backup, idempotent restart and independent restore with intact history and PDF', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pero-inbox-v4-'))
   const path = join(dir, 'fixture.sqlite')
   let db = new Database(path, { create: true, strict: true })
@@ -65,11 +65,11 @@ test('V3 WAL → V4: one verified backup, idempotent restart and independent res
     verify(db, 3, original)
     expect(readdirSync(dir)).toContain('fixture.sqlite-wal')
     migrate(db, path)
-    verify(db, 4, original)
+    verify(db, 5, original)
     db.close()
     db = new Database(path, { strict: true })
     migrate(db, path)
-    verify(db, 4, original)
+    verify(db, 5, original)
     expect(Buffer.from(await artifactFile(db, artifactId, false).arrayBuffer())).toEqual(pdf)
     const backups = readdirSync(dir).filter(name => name.startsWith('fixture.sqlite.pre-v4-') && name.endsWith('.sqlite'))
     expect(backups).toHaveLength(1)
@@ -80,7 +80,7 @@ test('V3 WAL → V4: one verified backup, idempotent restart and independent res
       verify(restored, 3, original)
       expect(Buffer.from(await artifactFile(restored, artifactId, false).arrayBuffer())).toEqual(pdf)
       migrate(restored, recovery)
-      verify(restored, 4, original)
+      verify(restored, 5, original)
       expect(Buffer.from(await artifactFile(restored, artifactId, false).arrayBuffer())).toEqual(pdf)
     } finally { restored.close() }
   } finally {
@@ -102,6 +102,6 @@ test('V4 DDL failure rolls back partial tables and indexes, preserving V3 for re
     verify(db, 3, original)
     db.run('DROP INDEX inbox_history')
     migrate(db, ':memory:')
-    verify(db, 4, original)
+    verify(db, 5, original)
   } finally { db.close() }
 })

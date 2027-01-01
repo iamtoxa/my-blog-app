@@ -116,6 +116,16 @@ export function stamp(iso: string, timeZone?: string) {
   return new Date(iso).toLocaleString('ru', { timeZone: timeZone ?? 'UTC', dateStyle: 'medium', timeStyle: 'short' })
 }
 
+export function CommentList({ comments, timezone }: { comments: ItemComment[]; timezone?: string }) {
+  if (!comments.length) return <p className={s.muted}>Комментариев пока нет.</p>
+  return <>{comments.map(c => <article className={s.entry} key={c.id}>
+    <strong>{authors[c.authorKind]} · {commentKinds[c.kind]}</strong>
+    <time dateTime={c.createdAt}>{stamp(c.createdAt, timezone)} · {timezone ?? 'UTC'}</time>
+    {c.withdrawnAt && <time dateTime={c.withdrawnAt}>Комментарий отозван · {stamp(c.withdrawnAt, timezone)} · {timezone ?? 'UTC'}</time>}
+    <p>{c.withdrawnAt ? <s>{c.body}</s> : c.body}</p>
+  </article>)}</>
+}
+
 export function Feedback({ draft, update, comments, timezone, body, setBody, append }: Fields & {
   comments?: ItemComment[]; timezone?: string; body: string; setBody: (body: string) => void; append: (kind: ItemComment['kind']) => void
 }) {
@@ -131,12 +141,7 @@ export function Feedback({ draft, update, comments, timezone, body, setBody, app
     <label>Причина решения<textarea rows={3} maxLength={4000} value={draft.decisionReason ?? ''} onChange={e => update({ decisionReason: e.target.value || null })}/></label>
     <h3>Комментарии</h3>
     {!comments ? <p className={s.muted}>Сохраните карточку, чтобы добавить комментарий.</p> : <>
-      {!comments.length && <p className={s.muted}>Комментариев пока нет.</p>}
-      {comments.map(c => <article className={s.entry} key={c.id}>
-        <strong>{authors[c.authorKind]} · {commentKinds[c.kind]}</strong>
-        <time dateTime={c.createdAt}>{stamp(c.createdAt, timezone)} · {timezone ?? 'UTC'}</time>
-        <p>{c.body}</p>
-      </article>)}
+      <CommentList comments={comments} timezone={timezone}/>
       <label>Тип комментария<select ref={kind} defaultValue="feedback">
         {Object.entries(commentKinds).map(([v, name]) => <option value={v} key={v}>{name}</option>)}
       </select></label>

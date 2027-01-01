@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, test, expect } from 'bun:test'
-import { canProduce, inboxRoutes, inboxScopes, legacyScopes, routes } from '@blog/shared'
+import { canProduce, inboxRoutes, inboxScopes, legacyScopes, reviewRoutes, routes } from '@blog/shared'
 import { createApp } from '../src/app'
 import { contracts, producerContracts } from '../src/contracts'
 import { openStore, type Store } from '../src/store'
@@ -68,8 +68,8 @@ test('catalog, generated JSON Schema, permissions and OpenAPI agree', async () =
   const spec = await (await send('GET', '/api/v2/openapi.json')).json()
   expect(spec.openapi).toBe('3.1.0')
   const ownerSpec = await (await send('GET', '/api/v2/openapi.json', undefined, 'owner')).json()
-  for (const { path, method } of Object.values(inboxRoutes)) {
-    const url = path.replace(':id', '{id}')
+  for (const { path, method } of [...Object.values(inboxRoutes), ...Object.values(reviewRoutes)]) {
+    const url = path.replace(/:(\w+)/g, '{$1}')
     expect(spec.paths[url]).toBeUndefined()
     expect(ownerSpec.paths[url][method.toLowerCase()].security).toEqual([{ session: [] }])
   }

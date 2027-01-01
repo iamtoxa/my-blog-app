@@ -2,6 +2,7 @@ import { ArrowRight, CalendarPlus, GripVertical, Plus } from 'lucide-react'
 import type { CardSummary } from '@blog/shared'
 import { bankInput, channelName, sortNames, toDate, useUI } from './model'
 import { Bulb, Platform } from './Icons'
+import { IdeaTabs } from './Review'
 import { Details, Fact, More, QueryStatus, Toolbar, useCards, type CardPage, type PlanningProps } from './Workspace'
 import s from './App.module.scss'
 import w from './Workspace.module.scss'
@@ -63,6 +64,7 @@ export function Ideas(props: PlanningProps) {
   const { section, sort, set } = useUI()
   const query = useCards({ ...bankInput(section, props.filters), sort })
   return <section className={s.bank}>
+    <IdeaTabs reviewing={false}/>
     <Toolbar topics={props.topics} heading={<h1 className="flex items-center gap-3">Банк идей
       {query.data && <span className={s.count}>{query.items.length}{query.hasNextPage && '+'}</span>}</h1>}>
       <button className={s.primary} onClick={() => set({ editor: { date: null } })}><Plus/>Новая идея</button>

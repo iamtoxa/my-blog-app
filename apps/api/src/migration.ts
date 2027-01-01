@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite'
 import { writeFileSync } from 'node:fs'
 import { initInbox } from './inbox-schema'
+import { initReview } from './review-schema'
 import { cleanup as cleanupArtifacts, initArtifacts } from './artifacts'
 import { initPush } from './push-queue'
 import { assistantCategories, assistantStatuses } from '@blog/shared'
@@ -54,14 +55,15 @@ export function migrate(db: Database, path: string) {
   db.run('PRAGMA foreign_keys = ON')
   db.transaction(() => {
     const version = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!.user_version
-    if (version === 4) return cleanupArtifacts(db, new Date().toISOString())
-    if (version > 4) throw new Error('Версия базы данных новее поддерживаемой')
+    if (version === 5) return cleanupArtifacts(db, new Date().toISOString())
+    if (version > 5) throw new Error('Версия базы данных новее поддерживаемой')
     const legacy = db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'items'").get()
     if (legacy && path && path !== ':memory:') backup(db, path, version)
     if (version < 2) migrateV2(db)
     if (version < 3) migrateV3(db)
-    initInbox(db)
-    db.run('PRAGMA user_version = 4')
+    if (version < 4) initInbox(db)
+    initReview(db)
+    db.run('PRAGMA user_version = 5')
   }).immediate()
 }
 

@@ -2,6 +2,9 @@ import { chromium, type Page } from 'playwright-core'
 import { strict as assert } from 'node:assert'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
+import { smokeReview } from './review-smoke'
+
+const reviewing = process.argv.includes('--review')
 
 async function freePort() {
   const listener = createServer().listen(0, '127.0.0.1')
@@ -453,14 +456,14 @@ async function smoke(page: Page) {
   await page.waitForFunction(title => Array.from(document.querySelectorAll('dialog input,dialog textarea')).some(el => (el as HTMLInputElement).value === title), media)
   await page.goto(origin + '/api/docs')
   await page.locator('.swagger-ui .opblock').first().waitFor({ timeout: 10000 })
-  assert.equal(await page.locator('.swagger-ui .opblock').count(), 42)
+  assert.equal(await page.locator('.swagger-ui .opblock').count(), 45)
   await smokeInbox(page, artifactId, sha256, errors)
   assert.deepEqual(errors, [])
 }
 
 const servers: ReturnType<typeof start>[] = []
 try {
-  servers.push(start('apps/api/dist/index.js', { API_PORT: apiPort, DATABASE_PATH: ':memory:', DEMO_DATA: 'true' }))
+  servers.push(start('apps/api/dist/index.js', { API_PORT: apiPort, DATABASE_PATH: ':memory:', DEMO_DATA: reviewing ? 'false' : 'true' }))
   servers.push(start('apps/web/server/index.ts', {
     API_URL: api, WEB_PORT: webPort, PUBLIC_ORIGIN: origin, APP_PASSWORD: password,
     MCP_TOKEN: token, MCP_PRODUCER_TOKEN: producer, API_TOKEN: apiToken,
@@ -471,10 +474,19 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 980 } })
     const page = await context.newPage()
     const timer = setTimeout(() => void page.close(), 65000)
-    try { await smoke(page) } finally { clearTimeout(timer) }
+    try {
+      if (reviewing) {
+        const login = await page.request.post(origin + '/api/session', { headers: { Origin: origin, 'X-Pero': '1' }, data: { password } })
+        assert.equal(login.status(), 200)
+        const errors: string[] = []
+        page.on('pageerror', e => errors.push(e.message))
+        await smokeReview(page, origin, process.argv.includes('--screenshots'))
+        assert.deepEqual(errors, [])
+      } else await smoke(page)
+    } finally { clearTimeout(timer) }
   } finally { await browser.close() }
 } finally {
   for (const server of servers) server.kill('SIGKILL')
   await Promise.all(servers.map(server => server.exited))
 }
-console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics, producer access, PWA, Assistant deep link, private PDF and V4 inbox across two contexts OK')
+console.log(reviewing ? 'Chrome: idea review, touch, keyboard, undo, retries and conflicts OK' : 'Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics, producer access, PWA, Assistant deep link, private PDF and V4 inbox across two contexts OK')

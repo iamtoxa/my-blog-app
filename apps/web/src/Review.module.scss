@@ -1,0 +1,45 @@
+.tabs {
+  display: flex; padding: 3px; background: #eeede9; border-radius: 14px; margin-top: 16px; max-width: 360px;
+  button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 7px; color: #655e55; min-height: 44px; border-radius: 11px; }
+  [aria-pressed=true] { color: #292621; background: white; box-shadow: 0 1px 3px #3129161a; svg { color: #bd3b24; } }
+}
+.review {
+  max-width: 640px; margin: 0 auto; padding-block: 6px max(6px, env(safe-area-inset-bottom));
+  &:has(.hint) { --hint-height: 78px; }
+  button, select { min-width: 44px; min-height: 44px; }
+  .tabs { margin: 0; width: min(64%, 280px); font-size: 13px; }
+}
+.heading, .progress, .hint, .result {
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  > button { display: flex; align-items: center; justify-content: center; gap: 6px; color: #a23821; border-radius: 10px; }
+  > button:hover:not(:disabled) { background: #ffede3; }
+}
+.progress, .result {
+  font-size: 13px; font-variant-numeric: tabular-nums; color: #645e56;
+  select { color: #292621; cursor: pointer; font-weight: 750; padding-left: 4px; }
+  > span { margin-left: auto; }
+}
+.progress { margin-bottom: 4px; }
+.result {
+  gap: 12px; font-weight: 750; background: #faf9f6; border-radius: 12px;
+  > span { margin: 0; color: #20635b; }
+  button { padding: 0 5px; }
+  &:has(> span:not(:empty)) { position: sticky; bottom: env(safe-area-inset-bottom); z-index: 1; }
+}
+.hint, .error {
+  line-height: 1.4; font-size: 13px; padding: 7px 8px 7px 12px; background: #eeeae2; color: #514638; border-radius: 12px; margin-bottom: 8px;
+}
+.error { background: #ffede6; color: #86351e; button { text-decoration: underline; margin-right: 14px; } }
+.empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  gap: 12px; min-height: 52dvh; padding: 24px; background: white; border: 1px solid var(--line); border-radius: 18px;
+  img { width: 110px; } h2 { font-size: 24px; font-weight: 800; letter-spacing: -.04em; }
+  p { color: #655e55; line-height: 1.7; } button { padding: 0 18px; border-radius: 12px; color: #9c321f; background: #ffede6; }
+}
+@media (max-width: 385px) {
+  .review .heading h1 { font-size: 17px; }
+  .review .tabs button { font-size: 12px; gap: 4px; }
+  .progress, .result { font-size: 11px; gap: 2px; }
+  .progress select { max-width: 95px; padding: 0; }
+}
+@media (min-width: 900px) { .review { padding-top: 18px; } }

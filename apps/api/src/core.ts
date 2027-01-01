@@ -3,13 +3,13 @@ import { z } from 'zod'
 import { fail, once, operation, type Actor } from './domain'
 import type { Store } from './store'
 import { id } from './validation'
-import { blankToNull, decision, draft, nonempty, rating, reason, unique, workStage } from './core-validation'
-import { listCards, listComments, listInput, page } from './core-queries'
+import { blankToNull, commentBody, decision, draft, nonempty, rating, reason, requestKey, unique, workStage } from './core-validation'
+import { commentColumns, listCards, listComments, listInput, page } from './core-queries'
 
 const revision = z.strictObject({ id, expectedRevision: z.int().positive() })
-const idempotencyKey = z.string().trim().min(1).max(255).regex(/^[^\x00-\x1f]+$/).optional()
+const idempotencyKey = requestKey.optional()
 const commentInput = z.strictObject({
-  itemId: id, body: z.string().max(10000).refine(value => Boolean(value.trim()), 'Введите комментарий'),
+  itemId: id, body: commentBody.refine(value => Boolean(value.trim()), 'Введите комментарий'),
   kind: z.enum(['feedback', 'rationale', 'production', 'observation', 'note']).optional(), idempotencyKey,
 })
 const topicInput = z.strictObject({
@@ -30,6 +30,14 @@ const settingsInput = z.strictObject({
   officialStartDate: z.iso.date().optional(), weeklyTarget: z.int().nonnegative().optional(),
   restWeekdays: z.array(z.int().min(1).max(7)).max(7).refine(unique, 'Дни отдыха не должны повторяться').optional(),
 }).refine(nonempty, 'Укажите изменения настроек')
+
+export function appendComment(store: Store, itemId: string, actor: Actor, body: string, kind: ItemComment['kind'], key?: string) {
+  if (!store.db.query('SELECT 1 FROM items WHERE id = ?').get(itemId)) fail('NOT_FOUND', 'Запись не найдена')
+  const id = crypto.randomUUID()
+  store.db.query(`INSERT INTO item_comments (id, itemId, authorKind, body, createdAt, kind, idempotencyKey)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, itemId, actor, body, new Date().toISOString(), kind, key ?? null)
+  return id
+}
 
 function owner(actor: Actor) {
   if (actor !== 'owner') fail('FORBIDDEN', 'Доступно только автору')
@@ -79,7 +87,7 @@ export const core = {
   get_item_v2: operation('Прочитать полную карточку с комментариями и историей изменений.',
     z.strictObject({ id }), (store, { id }) => ({
       item: store.read(id),
-      comments: store.db.query<ItemComment, [string]>(`SELECT * FROM item_comments WHERE itemId = ?
+      comments: store.db.query<ItemComment, [string]>(`SELECT ${commentColumns} FROM item_comments WHERE itemId = ?
         ORDER BY createdAt DESC, id DESC`).all(id),
       events: store.db.query<ItemEvent, [string]>('SELECT * FROM item_events WHERE itemId = ? ORDER BY rowid DESC').all(id),
     })),
@@ -99,13 +107,8 @@ export const core = {
   append_item_comment: operation('Добавить отдельный комментарий от текущего пользователя, не заменяя заметки.',
     commentInput, (store, input, actor) => {
       const { itemId, body, kind = 'note', idempotencyKey } = input
-      const { value } = once(store, `append_item_comment:${actor}`, idempotencyKey, { itemId, body, kind }, () => {
-        if (!store.db.query('SELECT 1 FROM items WHERE id = ?').get(itemId)) fail('NOT_FOUND', 'Запись не найдена')
-        const id = crypto.randomUUID()
-        store.db.query(`INSERT INTO item_comments (id, itemId, authorKind, body, createdAt, kind, idempotencyKey)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`).run(id, itemId, actor, body, new Date().toISOString(), kind, idempotencyKey ?? null)
-        return { id }
-      })
+      const { value } = once(store, `append_item_comment:${actor}`, idempotencyKey, { itemId, body, kind },
+        () => ({ id: appendComment(store, itemId, actor, body, kind, idempotencyKey) }))
       const comment = store.db.query<ItemComment, [string]>('SELECT * FROM item_comments WHERE id = ?').get((value as { id: string }).id)
       if (!comment) fail('NOT_FOUND', 'Комментарий не найден')
       return { comment }

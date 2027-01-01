@@ -11,6 +11,7 @@ import { useV2, v2 } from './v2'
 import { criteria, localDay, today, useUI } from './model'
 import { Calendar } from './Calendar'
 import { Ideas } from './Ideas'
+import { Review, useReviewNavigation } from './Review'
 import { Production } from './Production'
 import { Editor } from './Editor'
 import { Analytics } from './Analytics'
@@ -66,8 +67,8 @@ function Header({ locked, name, searchable }: { locked: boolean; name?: string; 
     <div className={`${s.wrap} ${s.bar}`}>
       <button aria-label="Перо — на сегодня" onClick={() => set({ page: 'calendar', selected: today() })}><Logo/></button>
       <nav aria-label="Разделы блога">
-        {navigation.map(([id, label, Icon]) => <button key={id} aria-current={page === id ? 'page' : undefined}
-          aria-pressed={page === id} onClick={() => navigate(id)}>
+        {navigation.map(([id, label, Icon]) => <button key={id} aria-current={(page === 'review' ? 'ideas' : page) === id ? 'page' : undefined}
+          aria-pressed={(page === 'review' ? 'ideas' : page) === id} onClick={() => navigate(id)}>
           <span className={s.navIcon}><Icon aria-hidden/>{id === 'assistant' && !!unread && <b aria-hidden>{unread > 99 ? '99+' : unread}</b>}</span>
           {label}
         </button>)}
@@ -111,6 +112,7 @@ function Workspace({ locked }: { locked: boolean }) {
   const { page, editor, set, timezone } = useUI()
   // Keep the draft and any uncertain submission across navigation, never across sessions.
   const draft = useState<InboxDraft>({ body: '' })
+  useReviewNavigation(page, set)
   const [pending, setPending] = useState(target)
   const [eventId, show] = useState<string | null>(null)
   function openEvent(id: string | null) {
@@ -148,8 +150,10 @@ function Workspace({ locked }: { locked: boolean }) {
     set({ timezone: settings.timezone, selected: selected === today() ? localDay(new Date(), settings.timezone) : selected })
   }, [settings, timezone, set])
   return <>
-    <Header locked={locked} name={settings?.name} searchable={planning}/>
+    <div className={page === 'review' ? s.reviewHeader : undefined}><Header locked={locked} name={settings?.name} searchable={planning}/></div>
     <main className={s.wrap}>
+      {page === 'review' && <QueryStatus query={query}/>}
+      <Review active={page === 'review' && !!settings} timezone={settings?.timezone ?? 'UTC'}/>
       {planning && <><QueryStatus query={query}/>{settings && <Planning key={page} settings={settings}/>}</>}
       {page === 'assistant' && <><QueryStatus query={query}/>{settings && <Assistant eventId={eventId} openEvent={openEvent} timezone={settings.timezone} draft={draft}/>}</>}
       {page === 'analytics' && <Analytics/>}

@@ -136,7 +136,7 @@ export function createBff(config: Config) {
       const sessionRoute = ownerRoute(method, path)
       if (sessionRoute) {
         if (direct) return problem(403, 'Нужна сессия владельца')
-        if (sessionRoute.kind === 'inbox') {
+        if (sessionRoute.kind === 'inbox' || sessionRoute.kind === 'review') {
           for (const key of url.searchParams.keys()) if (!sessionRoute.query.includes(key)) return problem(400, 'Неизвестный параметр запроса')
         } else if (url.search && !(sessionRoute.kind === 'file' && url.search === '?download=true')) return problem(400, 'Неизвестный параметр запроса')
         return proxy(req, path + url.search)

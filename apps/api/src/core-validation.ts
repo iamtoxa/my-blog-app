@@ -1,4 +1,4 @@
-import { channels, decisions, formats, priorities, stages } from '@blog/shared'
+import { channels, decisions, formats, priorities, reviewCommentLimit, stages } from '@blog/shared'
 import { z } from 'zod'
 import { id, publicationFields } from './validation'
 
@@ -22,7 +22,10 @@ const reference = z.strictObject({
 const utc = z.iso.datetime().max(24)
 export const rating = z.int().min(0).max(10).nullable()
 export const decision = z.enum(decisions).nullable()
-export const reason = text(4000)
+export const reasonLimit = 4000
+export const reason = text(reasonLimit)
+export const commentBody = z.string().max(reviewCommentLimit)
+export const requestKey = z.string().trim().min(1).max(255).regex(/^[^\x00-\x1f]+$/)
 const stage = z.enum(stages)
 export const workStage = stage.exclude(['published']).nullable()
 export const draft = z.strictObject({

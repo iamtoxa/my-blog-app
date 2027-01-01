@@ -33,7 +33,7 @@ export type Card = Item & {
 }
 export type CardSummary = Omit<Card, 'script' | 'shotPlan' | 'references' | 'caption'>
 export type ItemComment = {
-  id: string; itemId: string; authorKind: Actor; createdAt: string; body: string
+  id: string; itemId: string; authorKind: Actor; createdAt: string; body: string; withdrawnAt?: string | null
   kind: 'feedback' | 'rationale' | 'production' | 'observation' | 'note'; idempotencyKey: string | null
 }
 export type ItemEvent = {
@@ -43,3 +43,4 @@ export * from './routes'
 export * from './assistant'
 export * from './push'
 export * from './inbox'
+export * from './review'

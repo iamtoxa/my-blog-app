@@ -157,7 +157,7 @@ export function openStore(path: string) {
     return card
   }
 
-  function change(id: string, input: Write, expectedRevision: number, source: Actor, mode: 'v1' | 'v2' | 'correction'): Card {
+  function change(id: string, input: Write, expectedRevision: number, source: Actor, mode: 'v1' | 'v2' | 'correction' | 'review'): Card {
     const current = read(id)
     if (expectedRevision !== current.revision) fail('CONFLICT', 'Карточка уже изменена', current.revision)
     const fields = normalize(input, current)
@@ -171,12 +171,13 @@ export function openStore(path: string) {
     validate(card, fields, current, mode === 'v1')
     const changed = columnsOf({ ...fields, productionStage: card.productionStage })
       .filter(key => !Bun.deepEquals(current[key], card[key]))
-    if (!changed.length) return current
+    // Re-deferring a deferred idea still consumes the revision, but creates no field events.
+    if (!changed.length && mode !== 'review') return current
     card.revision++
     card.updatedAt = new Date().toISOString()
     // Column names only come from the strict internal schema, never directly from client keys.
-    const result = db.query(`UPDATE items SET ${changed.map(key => `"${key}" = ?`).join(', ')},
-      revision = ?, updatedAt = ? WHERE id = ? AND revision = ?`)
+    const assignments = [...changed, 'revision', 'updatedAt'].map(key => `"${key}" = ?`)
+    const result = db.query(`UPDATE items SET ${assignments.join(', ')} WHERE id = ? AND revision = ?`)
       .run(...changed.map(key => bind(card[key])), card.revision, card.updatedAt, id, expectedRevision)
     if (!result.changes) fail('CONFLICT', 'Карточка уже изменена', read(id).revision)
     record(card, source, current)
@@ -184,8 +185,8 @@ export function openStore(path: string) {
   }
 
   const insert = (input: Write, source: Actor) => add(input, source, false)
-  const patch = (id: string, changes: Write, expectedRevision: number, source: Actor) =>
-    change(id, changes, expectedRevision, source, 'v2')
+  const patch = (id: string, changes: Write, expectedRevision: number, source: Actor, mode: 'v2' | 'review' = 'v2') =>
+    change(id, changes, expectedRevision, source, mode)
   const correctPublication = (id: string, expectedRevision: number, source: Actor) =>
     change(id, { status: 'planned', productionStage: null, publishedAt: null }, expectedRevision, source, 'correction')
 
