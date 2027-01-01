@@ -16,7 +16,7 @@ RUN bun run build --filter=@blog/api
 
 FROM build AS build-web
 COPY apps/web apps/web
-RUN bun run build --filter=@blog/web
+RUN bun run build --filter=@blog/web && bun build --target=bun apps/web/server/index.ts --outfile /app/server/index.js
 
 FROM bun AS api
 WORKDIR /app
@@ -34,8 +34,8 @@ CMD ["bun", "apps/api/dist/index.js"]
 FROM bun AS web
 WORKDIR /app
 COPY --from=build-web /app/apps/web/dist dist
-COPY apps/web/server/index.ts apps/web/server/bff.ts server/
+COPY --from=build-web /app/server/index.js server/index.js
 ENV NODE_ENV=production
 USER bun
 EXPOSE 3000
-CMD ["bun", "server/index.ts"]
+CMD ["bun", "server/index.js"]

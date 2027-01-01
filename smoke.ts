@@ -1,71 +1,284 @@
-import { chromium } from 'playwright-core'
+import { chromium, type Page } from 'playwright-core'
 import { strict as assert } from 'node:assert'
+import { once } from 'node:events'
+import { createServer } from 'node:net'
 
-const origin = 'http://127.0.0.1:39101'
-const api = 'http://127.0.0.1:39102'
+async function freePort() {
+  const listener = createServer().listen(0, '127.0.0.1')
+  await once(listener, 'listening')
+  try {
+    const address = listener.address()
+    assert(address && typeof address !== 'string')
+    return String(address.port)
+  } finally { listener.close() }
+}
+const [webPort, apiPort] = await Promise.all([freePort(), freePort()])
+const origin = `http://127.0.0.1:${webPort}`
+const api = `http://127.0.0.1:${apiPort}`
 const secret = crypto.randomUUID()
 const token = crypto.randomUUID()
+const producer = crypto.randomUUID()
+const apiToken = crypto.randomUUID()
 const password = crypto.randomUUID()
 const start = (entry: string, env: Record<string, string>) => Bun.spawn(['bun', entry], {
-  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, ...env }, stdout: 'inherit', stderr: 'inherit',
+  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, ...env },
+  stdout: 'ignore', stderr: 'ignore', timeout: 90000, killSignal: 'SIGKILL',
 })
-const backend = start('apps/api/dist/index.js', { API_PORT: '39102', DATABASE_PATH: ':memory:', DEMO_DATA: 'true' })
-const web = start('apps/web/server/index.ts', { API_URL: api, WEB_PORT: '39101', PUBLIC_ORIGIN: origin, APP_PASSWORD: password, MCP_TOKEN: token })
-async function ready(base: string) {
-  for (let i = 0; i < 80; i++) {
-    if (await fetch(base + '/health').then(r => r.ok, () => false)) return
+async function ready(base: string, server: ReturnType<typeof start>) {
+  const deadline = Date.now() + 10000
+  while (Date.now() < deadline && server.exitCode === null) {
+    if (await fetch(base + '/health', { signal: AbortSignal.timeout(1000) }).then(r => r.ok, () => false)) return
     await Bun.sleep(100)
   }
   throw new Error('Not ready: ' + base)
 }
+
+async function tool(name: string, args: object, credential = token) {
+  const response = await fetch(origin + '/mcp', {
+    method: 'POST', signal: AbortSignal.timeout(5000), redirect: 'error',
+    headers: { authorization: `Bearer ${credential}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+  })
+  assert.equal(response.status, 200, name)
+  const { result, error } = await response.json()
+  assert(!error && !result?.isError && result?.structuredContent, `MCP failed: ${name}`)
+  return result.structuredContent
+}
+
+async function producerComment(itemId: string, body: string) {
+  const write = (method: string, path: string, input: object) => fetch(origin + '/api/v2/' + path, {
+    method, signal: AbortSignal.timeout(5000), redirect: 'error', body: JSON.stringify(input),
+    headers: { authorization: `Bearer ${apiToken}`, 'content-type': 'application/json' },
+  })
+  const response = await write('POST', `items/${itemId}/comments`, { body, kind: 'production' })
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).comment.authorKind, 'producer')
+  const denied = await write('PATCH', 'settings', { changes: { name: 'Недоступно' } })
+  assert.equal(denied.status, 403)
+  assert.equal((await denied.json()).code, 'FORBIDDEN')
+}
+
+async function smoke(page: Page) {
+  page.setDefaultTimeout(5000)
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.name))
+  page.on('request', req => { if (!req.url().startsWith(origin + '/')) errors.push('Off-origin request') })
+  page.on('response', r => { if (r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const click = (name: string) => button(name).click()
+  const text = (value: string) => page.getByText(value, { exact: true })
+  const select = (name: string, value: string) => page.getByRole('combobox', { name, exact: true }).selectOption(value)
+  const dialog = page.getByRole('dialog')
+  const field = (name: string) => dialog.getByLabel(name, { exact: true })
+  const scriptField = dialog.getByRole('textbox', { name: 'Сценарий', exact: true })
+  const expand = (title: string) => dialog.locator('summary').filter({ hasText: title }).click()
+  const closed = () => dialog.waitFor({ state: 'detached' })
+  async function layout(screen: string) {
+    const width = page.viewportSize()!.width
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${screen} overflow at ${width}px`)
+  }
+
+  await page.goto(origin)
+  await page.getByLabel('Пароль').fill(password).catch(() => { throw new Error('Cannot fill login password') })
+  const [login] = await Promise.all([
+    page.waitForResponse(r => r.url() === origin + '/api/session' && r.request().method() === 'POST'),
+    click('Войти'),
+  ])
+  assert(login.request().postDataJSON().password === password, 'Unexpected login form value')
+  assert.equal(login.status(), 200, 'Login')
+  await page.locator('button[aria-current="date"]').waitFor({ timeout: 10000 })
+  await button('Все идеи').waitFor()
+  await page.evaluate(async () => { await document.fonts.ready })
+  for (const width of [1440, 1130, 860, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 980 : 844 })
+    await layout('Calendar')
+    if (process.argv.includes('--screenshots') && (width === 1440 || width === 390)) {
+      await page.screenshot({ path: `.turbo/${width === 1440 ? 'desktop' : 'mobile'}.png`, fullPage: true })
+    }
+  }
+
+
+  await page.setViewportSize({ width: 1440, height: 980 })
+  await click('Настройки')
+  await text('Продюсер MCP · Включён').waitFor()
+  await text('Прямой REST V2 · Включён').waitFor()
+  const blog = 'Блог из Chrome'
+  const topic = 'Городские истории'
+  await page.getByLabel('Название блога').fill(blog)
+  if (await button('Вс').getAttribute('aria-pressed') !== 'true') await click('Вс')
+  await click('Сохранить настройки')
+  await text('Настройки сохранены').waitFor()
+  assert.equal((await tool('get_blog_settings', {})).settings.name, blog)
+  await click('Добавить направление')
+  await page.getByLabel('Направление').fill(topic)
+  await click('Сохранить')
+  await page.getByRole('button', { name: /Городские истории/ }).waitFor()
+  await layout('Settings')
+
+  const title = 'Из браузера в MCP'
+  const script = 'Пройти по набережной.\nПоказать мост.'
+  const revised = script + '\nЗакат над рекой.'
+  await click('Банк идей')
+  await click('Новая идея')
+  await field('Заголовок').fill(title)
+  await click('Instagram')
+  await select('Формат', 'reel')
+  const [topicId] = await dialog.getByRole('combobox', { name: 'Направление' }).selectOption({ label: topic })
+  await select('Приоритет', 'high')
+  await select('Стадия производства', 'script')
+  await expand('Сценарий')
+  await scriptField.fill(script)
+  await expand('Обратная связь')
+  await select('Решение', 'approved')
+  await click('Сохранить')
+  await closed()
+  const card = page.getByRole('article').filter({ has: text(title) })
+  await card.getByText('Приоритет: Высокий').waitFor()
+  await card.getByText(topic).waitFor()
+  await click('Фильтры')
+  await select('Приоритет', 'low')
+  await text('Карточек не найдено').waitFor()
+  await select('Приоритет', 'high')
+  await select('Направление', topicId)
+  await card.getByText('Одобрено').waitFor()
+  assert.equal(await page.getByRole('article').count(), 1)
+  await click('Сбросить фильтры')
+  await click('Производство')
+  await click('Без даты')
+  const lane = (stage: string) => page.locator(`[data-stage="${stage}"]`).getByRole('article', { name: title })
+  await lane('script').getByRole('button', { name: 'Следующий этап' }).click()
+  await lane('shooting').waitFor()
+  await layout('Production')
+
+  const { items } = await tool('list_items_v2', { search: title, topicId, productionStage: 'shooting' })
+  assert.equal(items.length, 1)
+  const id = items[0].id
+  const feedback = 'Снять крупный план'
+  const reply = 'Добавлю в финал'
+  await producerComment(id, feedback)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await lane('shooting').getByText(title).click()
+  await expand('Сценарий')
+  assert.equal(await scriptField.inputValue(), script)
+  await scriptField.fill(revised)
+  await expand('Обратная связь')
+  await dialog.getByText(feedback).waitFor()
+  await dialog.getByText('Продюсер · Производство').waitFor()
+  await field('Комментарий').fill(reply)
+  await click('Добавить комментарий')
+  await dialog.locator('article').getByText(reply).waitFor()
+  assert.equal(await scriptField.inputValue(), revised)
+  await layout('Editor')
+  await click('Сохранить')
+  await closed()
+  const detail = await tool('get_item_v2', { id })
+  assert.equal(detail.item.script, revised)
+  assert.equal(detail.item.format, 'reel')
+  assert.equal(detail.item.priority, 'high')
+  assert.equal(detail.comments.find((c: { body: string }) => c.body === reply)?.authorKind, 'owner')
+
+  // Pick a Sunday beyond the demo month so the rest-day warning is deterministic.
+  const sunday = new Date()
+  sunday.setUTCDate(sunday.getUTCDate() + 42 - sunday.getUTCDay())
+  const date = sunday.toISOString().slice(0, 10)
+  await page.setViewportSize({ width: 320, height: 844 })
+  await click('Банк идей')
+  await text(title).click()
+  await click('Назначить дату публикации')
+  await field('Дата').fill(date)
+  await field('Время').fill('13:47')
+  await dialog.getByRole('button', { name: 'Запланировать', exact: true }).click()
+  await dialog.getByRole('alert').getByText('По настройкам блога это день отдыха.').waitFor()
+  await click('Всё равно сохранить')
+  await closed()
+  await click('Список')
+  await text(title).waitFor()
+  await layout('Agenda')
+  const publications = await tool('list_publications', {})
+  const post = publications.items.find((item: { id: string }) => item.id === id)
+  assert.equal(post?.title, title)
+  assert.equal(post.date, date)
+  assert.equal(post.time, '13:47')
+  assert.equal(post.status, 'planned')
+  const idea = 'Идея из MCP'
+  assert.equal((await tool('create_idea', { title: idea, channel: 'blog' })).item.title, idea)
+  await page.reload()
+  await click('Банк идей')
+  await text(idea).waitFor()
+  await layout('Ideas')
+
+  const media = 'Река на закате'
+  const experiment = 'Вопрос в начале ролика'
+  const captured = Date.now() - 60000
+  const { item } = await tool('upsert_published_media', {
+    platform: 'instagram', accountId: '9201', mediaId: '8302', permalink: 'https://www.instagram.com/reel/PeroSmoke/',
+    format: 'reel', title: media, publishedAt: new Date(captured - 86400000).toISOString(),
+  }, producer)
+  const { snapshot } = await tool('upsert_publication_snapshot', {
+    itemId: item.id, source: 'manual', capturedAt: new Date(captured).toISOString(), views: 825, saves: 33, likes: 0,
+  }, producer)
+  assert.equal(snapshot.checkpoint, 'h24')
+  const plan = await tool('create_experiment', {
+    title: experiment, hypothesis: 'Вопрос увеличит просмотры', targetMetric: 'views', targetCheckpoint: 'h24',
+    comparisonRule: 'По три ролика на вариант', successCondition: 'Рост на 10%',
+  }, producer)
+  await tool('link_experiment_item', { experimentId: plan.experiment.id, itemId: item.id, variant: 'test' }, producer)
+  await click('Эксперименты')
+  await select('Состояние эксперимента', 'draft')
+  await text(experiment).click()
+  const linked = page.getByRole('article').filter({ has: text(media) })
+  await linked.getByText('Тест', { exact: true }).waitFor()
+  await linked.getByText('825').waitFor()
+  await layout('Experiment')
+  await click('Изменить связь')
+  await page.getByLabel('Заметка к связи').fill('Первый ролик')
+  await click('Сохранить связь')
+  await linked.getByText('Первый ролик').waitFor()
+  assert.equal((await tool('get_experiment', { id: plan.experiment.id })).links[0].note, 'Первый ролик')
+
+  await page.setViewportSize({ width: 1440, height: 980 })
+  await click('Аналитика')
+  const report = page.getByRole('region', { name: 'Параметры отчёта' })
+  await report.getByLabel('С даты').fill(item.date)
+  await report.getByLabel('По дату').fill(item.date)
+  await report.getByRole('combobox', { name: 'Источник' }).selectOption('manual')
+  await select('Срез', 'h24')
+  await select('Эксперимент', 'draft')
+  await text('Замеров: 1 из 1 · Отсутствует: 0').waitFor()
+  const row = page.getByRole('article').filter({ has: page.getByRole('heading', { name: media }) })
+  const reading = (name: string) => row.locator('dl > div').filter({ has: text(name) }).locator('dd')
+  assert.equal(await reading('Просмотры').innerText(), '825')
+  assert.equal(await reading('Лайки').innerText(), '0')
+  assert.equal(await reading('Охват').innerText(), '—')
+  await layout('Analytics')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Доли от просмотров').check()
+  await row.getByText(/Сохранения \/ просмотры: 33 \/ 825 \(4 %\)/).waitFor()
+  await row.getByRole('button', { name: 'История и новый замер' }).click()
+  await row.getByRole('region', { name: 'Замеры публикации' }).getByText('825').waitFor()
+  await layout('Measurement history')
+  await page.goto(origin + '/api/docs')
+  await page.locator('.swagger-ui .opblock').first().waitFor({ timeout: 10000 })
+  assert.equal(await page.locator('.swagger-ui .opblock').count(), 29)
+  assert.deepEqual(errors, [])
+}
+
+const servers: ReturnType<typeof start>[] = []
 try {
-  await Promise.all([ready(api), ready(origin)])
-  const browser = await chromium.launch({ channel: 'chrome' })
+  servers.push(start('apps/api/dist/index.js', { API_PORT: apiPort, DATABASE_PATH: ':memory:', DEMO_DATA: 'true' }))
+  servers.push(start('apps/web/server/index.ts', {
+    API_URL: api, WEB_PORT: webPort, PUBLIC_ORIGIN: origin, APP_PASSWORD: password,
+    MCP_TOKEN: token, MCP_PRODUCER_TOKEN: producer, API_TOKEN: apiToken,
+  }))
+  await Promise.all([ready(api, servers[0]), ready(origin, servers[1])])
+  const browser = await chromium.launch({ channel: 'chrome', timeout: 15000 })
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 980 } })
-    page.setDefaultTimeout(5000)
-    const errors: string[] = []
-    page.on('pageerror', e => errors.push(e.message))
-    page.on('request', req => { if (!req.url().startsWith(origin + '/')) errors.push(req.url()) })
-    await page.goto(origin)
-    await page.getByLabel('Пароль').fill(password)
-    await page.getByText('Войти', { exact: true }).click()
-    await page.getByText('Топ-5 кофеен города').first().waitFor()
-    await page.evaluate(() => document.fonts.ready)
-    if (process.argv.includes('--screenshots')) await page.screenshot({ path: '.turbo/desktop.png', fullPage: true })
-    for (const width of [1130, 860, 768, 390, 320]) {
-      await page.setViewportSize({ width, height: 844 })
-      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `overflow at ${width}px`)
-      if (width === 390 && process.argv.includes('--screenshots')) await page.screenshot({ path: '.turbo/mobile.png', fullPage: true })
-    }
-    const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
-    await click('Банк идей')
-    await click('Новая идея')
-    await page.getByLabel('Заголовок').fill('Из браузера в MCP')
-    await click('Сохранить')
-    await page.getByText('Из браузера в MCP').click()
-    await click('Назначить дату публикации')
-    await page.getByRole('dialog').getByRole('button', { name: 'Запланировать' }).click()
-    await page.locator('dialog').waitFor({ state: 'detached' })
-    await click('Список')
-    await page.getByText('Из браузера в MCP').waitFor()
-    async function tool(name: string, args: object) {
-      const result = await fetch(origin + '/mcp', {
-        method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-      })
-      assert.equal(result.status, 200)
-      return result.text()
-    }
-    assert.match(await tool('list_publications', {}), /Из браузера в MCP/)
-    assert.match(await tool('create_idea', { title: 'Идея из MCP', channel: 'blog' }), /Идея из MCP/)
-    await page.reload()
-    await click('Банк идей')
-    await page.getByText('Идея из MCP').waitFor()
-    assert.deepEqual(errors, [])
-    console.log('Chrome: login, responsive layout, idea → calendar → MCP OK')
+    const timer = setTimeout(() => void page.close(), 55000)
+    try { await smoke(page) } finally { clearTimeout(timer) }
   } finally { await browser.close() }
 } finally {
-  backend.kill(); web.kill()
-  await Promise.all([backend.exited, web.exited])
+  for (const server of servers) server.kill('SIGKILL')
+  await Promise.all(servers.map(server => server.exited))
 }
+console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics and producer access OK')

@@ -1,0 +1,75 @@
+.screen, .links {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; overflow-wrap: anywhere;
+  h2, h3, .entry strong { font-size: 17px; font-weight: 800; letter-spacing: -.025em; line-height: 1.35; }
+  p, dd { white-space: pre-wrap; }
+  summary { cursor: pointer; font-weight: 750; padding-block: 8px; }
+  small, .muted { color: #716e67; font-size: 13px; }
+  label { display: grid; min-width: 0; gap: 6px; font-weight: 700; }
+  input, select, textarea {
+    background: white; border: 1px solid #dedcd6; border-radius: 10px; padding: 10px;
+    width: 100%; min-width: 0; max-width: 100%; font-size: 16px; font-weight: 500; margin: 0;
+  }
+  textarea { resize: vertical; }
+  input[type='datetime-local'] { appearance: none; min-height: 44px; }
+}
+.screen { padding: 20px 0 42px; }
+.links { gap: 10px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.filters, .pair, .grid, .stack, .layout, .samples {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; min-width: 0;
+}
+.grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 305px), 1fr)); }
+.panel, .entry, .sheet, .empty {
+  background: white; border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 16px;
+  padding: clamp(14px, 3vw, 23px); min-width: 0;
+}
+.panel, .sheet { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; }
+.sheet {
+  background: #fff3d4; border-color: #efdfb9;
+  > p { font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+}
+.entry {
+  display: flex; flex-direction: column; gap: 12px; text-align: left; font-weight: 550;
+  .row { width: 100%; svg { color: #928f86; } }
+  &:hover { transform: translateY(-2px); box-shadow: 0 5px 13px #3223000d; }
+}
+.preview { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: #59564f; }
+.criterion { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); width: 100%; font-size: 13px; font-weight: 750; }
+.badge {
+  display: inline-flex; align-items: center; gap: 7px; width: fit-content; padding: 4px 10px; border-radius: 15px;
+  font-size: 12px; font-weight: 750; color: #655941; background: #fff0c7;
+  &::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  &[data-state=active] { background: #dff1e3; color: #286047; }
+  &[data-state=concluded] { background: #eee7fc; color: #644d8d; }
+  &[data-state=cancelled] { background: #efede8; color: #666158; }
+}
+.empty { display: grid; gap: 10px; text-align: center; justify-items: center; padding-block: 40px; img { width: 110px; } p { max-width: 42ch; } }
+.facts {
+  dt { margin-top: 12px; font-size: 12px; color: #736853; font-weight: 750; &:first-child { margin-top: 0; } }
+  dd { margin-top: 3px; }
+}
+.samples {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px;
+  > div {
+    display: grid; gap: 5px; background: #f6f5f1; padding: 12px; border-radius: 12px;
+    &[data-variant=control] { background: #edf5fd; }
+    &[data-variant=test] { background: #e7f5eb; }
+    strong { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+  }
+}
+.warning { background: #fff0e8; color: #843f27; border-radius: 10px; padding: 12px 12px 12px 27px; list-style: disc; font-size: 13px; }
+.record { border-top: 1px solid var(--line); padding-block: 14px 5px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.measure {
+  display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; padding: 10px; border-radius: 10px; background: #faf9f6; font-size: 13px;
+  b { margin-left: auto; } small, p { flex-basis: 100%; }
+}
+@media (min-width: 620px) {
+  .screen { gap: 20px; padding-top: 30px; > form { max-width: 780px; width: 100%; justify-self: center; } }
+  .filters { grid-template-columns: repeat(2, minmax(0, 240px)); }
+  .filters select { font-size: 14px; }
+  .pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .layout, .grid { gap: 18px; }
+}
+@media (min-width: 980px) {
+  .layout { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); align-items: start; }
+}

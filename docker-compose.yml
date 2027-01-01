@@ -34,6 +34,8 @@ services:
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN}
       APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD}
       MCP_TOKEN: ${MCP_TOKEN:?Set MCP_TOKEN}
+      MCP_PRODUCER_TOKEN: ${MCP_PRODUCER_TOKEN:-}
+      API_TOKEN: ${API_TOKEN:-}
     expose:
       - '3000'
     networks: [default, private]

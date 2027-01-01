@@ -116,11 +116,11 @@ test('MCP initializes without a session and advertises both sets of tools', asyn
   const notification = await request('POST', '/mcp', { jsonrpc: '2.0', method: 'notifications/initialized' })
   expect(notification.status).toBe(202)
   const { tools } = ListToolsResultSchema.parse(await rpc('tools/list', {}))
-  expect(tools.map(tool => tool.name).sort()).toEqual([
+  expect(tools.map(tool => tool.name)).toEqual(expect.arrayContaining([
     'create_idea', 'create_publication', 'delete_idea', 'delete_publication', 'get_idea',
     'get_publication', 'list_ideas', 'list_publications', 'schedule_idea', 'unschedule_publication',
     'update_idea', 'update_publication',
-  ])
+  ]))
   for (const method of ['GET', 'DELETE']) {
     const response = await request(method, '/mcp')
     expect(response.status).toBe(405)

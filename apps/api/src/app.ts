@@ -3,6 +3,14 @@ import { Elysia } from 'elysia'
 import { handleMcp } from './mcp'
 import type { Store } from './store'
 import { itemInput } from './validation'
+import { initialize } from './registry'
+import { openapi } from './contracts'
+import { DomainError } from './domain'
+import { rest, restError } from './rest'
+
+function actor(request: Request) {
+  return request.headers.get('x-pero-actor') === 'producer' ? 'producer' : 'owner'
+}
 
 function error(status: number, error: string, headers?: HeadersInit) {
   return Response.json({ error }, { status, headers })
@@ -20,6 +28,7 @@ function save(store: Store, body: unknown, id?: string) {
 
 export function createApp(store: Store, secret: string) {
   if (!secret.trim()) throw new Error('Не задан API_SECRET')
+  initialize(store)
   const expected = Buffer.from(`Bearer ${secret}`)
 
   return new Elysia()
@@ -29,13 +38,21 @@ export function createApp(store: Store, secret: string) {
       if (auth.length !== expected.length || !timingSafeEqual(auth, expected)) {
         return error(401, 'Требуется авторизация', { 'WWW-Authenticate': 'Bearer' })
       }
+      const path = new URL(request.url).pathname
+      const role = request.headers.get('x-pero-actor')
+      if (role && role !== 'owner' && !(role === 'producer' && (path === '/mcp' || path.startsWith('/api/v2/')))) {
+        return error(403, 'Недостаточно прав')
+      }
     })
-    .onError(({ code }) => {
+    .onError(({ code, error: cause }) => {
+      if (cause instanceof DomainError) return restError(cause)
       if (code === 'PARSE') return error(400, 'Некорректный JSON')
       if (code === 'NOT_FOUND') return error(404, 'Маршрут не найден')
       return error(500, 'Внутренняя ошибка сервера')
     })
     .get('/health', () => ({ ok: true }))
+    .get('/api/v2/openapi.json', ({ request }) => openapi(actor(request) === 'producer'))
+    .all('/api/v2/*', ({ request }) => rest(request, store, actor(request)), { parse: 'none' })
     .get('/api/items', () => store.list())
     .post('/api/items', ({ body }) => save(store, body), { parse: 'json' })
     .put('/api/items/:id', ({ body, params }) => save(store, body, params.id), { parse: 'json' })
@@ -44,7 +61,7 @@ export function createApp(store: Store, secret: string) {
       : error(404, 'Запись не найдена'))
     .all('/mcp', ({ request }) => {
       if (request.method !== 'POST') return error(405, 'Допустим только POST', { Allow: 'POST' })
-      return handleMcp(request, store)
+      return handleMcp(request, store, actor(request))
     }, { parse: 'none' })
     .onStop(() => store.close())
 }

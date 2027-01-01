@@ -1,7 +1,7 @@
 const port = process.env.WEB_PORT || '3000'
 const apiPort = process.env.API_PORT || '4000'
 const token = process.env.MCP_TOKEN || crypto.randomUUID()
-if (!process.env.MCP_TOKEN) console.log(`Временный локальный MCP_TOKEN: ${token}`)
+if (!process.env.MCP_TOKEN) console.log('Для подключения внешнего MCP-клиента задайте MCP_TOKEN в .env')
 console.log(`Перо: http://localhost:${port}`)
 const child = Bun.spawn(['bun', 'x', '--no-install', 'turbo', 'run', 'dev'], {
   stdout: 'inherit', stderr: 'inherit', stdin: 'inherit',

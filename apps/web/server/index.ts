@@ -5,6 +5,7 @@ const local = env.LOCAL_DEV === 'true'
 const bff = createBff({
   api: new URL(env.API_URL!).origin, origin: new URL(env.PUBLIC_ORIGIN!).origin,
   secret: env.API_SECRET!, password: env.APP_PASSWORD || '', token: env.MCP_TOKEN!, local,
+  producerToken: env.MCP_PRODUCER_TOKEN, apiToken: env.API_TOKEN,
 })
 const dist = new URL('../dist/', import.meta.url)
 const server = Bun.serve({
