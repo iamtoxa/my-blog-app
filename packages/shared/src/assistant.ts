@@ -1,4 +1,5 @@
 import type { Actor } from './index'
+import { inboxRoute } from './inbox'
 
 export const assistantCategories = ['sync', 'idea', 'analysis', 'experiment', 'milestone', 'question', 'task', 'warning'] as const
 export const assistantStatuses = ['started', 'progress', 'completed', 'partial', 'failed', 'needs_action', 'info', 'cancelled'] as const
@@ -8,7 +9,7 @@ export const summaryKeys = ['publishedFound', 'publishedCreated', 'publishedUpda
 export type AssistantCategory = typeof assistantCategories[number]
 export type AssistantStatus = typeof assistantStatuses[number]
 export type AssistantLink = {
-  kind: 'item' | 'experiment' | 'analytics' | 'artifact' | 'assistant_event' | 'section'
+  kind: 'item' | 'experiment' | 'analytics' | 'artifact' | 'assistant_event' | 'section' | 'assistant_request'
   id?: string; section?: typeof assistantSections[number]; label?: string
 }
 export type AssistantEvent = {
@@ -28,6 +29,7 @@ export function ownerRoute(method: string, path: string) {
   const base = '/api/v2/assistant/'
   if (!path.startsWith(base)) return
   const target = path.slice(base.length)
+  if (target.startsWith('requests')) return inboxRoute(method, path)
   if (method === 'POST') {
     if (target === 'events/read-all') return { kind: 'read-all' } as const
     const event = /^events\/([a-f0-9-]{36})\/(read|unread)$/.exec(target)

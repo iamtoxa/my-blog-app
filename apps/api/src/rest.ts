@@ -1,5 +1,6 @@
 import { matchRoute, ownerRoute, type Actor } from '@blog/shared'
 import { markEvents } from './assistant'
+import { ownerInbox } from './inbox-owner'
 import { artifactFile } from './artifacts'
 import { pushRest } from './push'
 import { id } from './validation'
@@ -8,7 +9,8 @@ import { execute } from './registry'
 import type { Store } from './store'
 
 export function restError(error: DomainError) {
-  return Response.json(error.body(), { status: error.status, headers: { 'cache-control': 'no-store' } })
+  return Response.json(error.body(), { status: error.status, headers: { 'cache-control': 'no-store',
+    ...(error.status === 429 && { 'retry-after': '60' }) } })
 }
 function parseQuery(params: URLSearchParams, allowed: string[]) {
   const data: Record<string, unknown> = {}
@@ -30,6 +32,10 @@ export async function rest(request: Request, store: Store, actor: Actor) {
     const owner = ownerRoute(request.method, pathname)
     if (owner) {
       if (actor !== 'owner' || request.headers.get('x-pero-actor') !== 'owner') fail('FORBIDDEN', 'Нужна сессия владельца')
+      if (owner.kind === 'inbox') {
+        const query = parseQuery(searchParams, owner.query)
+        return ownerInbox(store, owner.name, owner.id, request.method === 'GET' ? query : await request.json())
+      }
       if (search && !(owner.kind === 'file' && search === '?download=true')) fail('INVALID_ARGUMENT', 'Неизвестный параметр запроса')
       if (owner.kind === 'push') return pushRest(request, store)
       if (owner.kind === 'file') return artifactFile(store.db, id.parse(owner.id), !!search)
@@ -43,7 +49,7 @@ export async function rest(request: Request, store: Store, actor: Actor) {
     if (!data || typeof data !== 'object' || Array.isArray(data) || Object.keys(match.params).some(k => Object.hasOwn(data, k))) {
       fail('INVALID_ARGUMENT', 'Нужен JSON-объект без дублирования параметров пути')
     }
-    const result = execute(store, match.name, { ...data, ...match.params }, actor)
+    const result = execute(store, match.name, { ...data, ...match.params }, actor, actor === 'producer')
     return Response.json(result, { headers: { 'cache-control': 'no-store' } })
   } catch (error) { return restError(safeError(error)) }
 }

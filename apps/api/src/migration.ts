@@ -1,5 +1,6 @@
 import { Database } from 'bun:sqlite'
 import { writeFileSync } from 'node:fs'
+import { initInbox } from './inbox-schema'
 import { cleanup as cleanupArtifacts, initArtifacts } from './artifacts'
 import { initPush } from './push-queue'
 import { assistantCategories, assistantStatuses } from '@blog/shared'
@@ -37,7 +38,7 @@ const additions = {
 // Serialize the committed SQLite snapshot (including WAL pages), not just the main file.
 // BEGIN IMMEDIATE prevents another writer changing it between backup and migration.
 function backup(db: Database, path: string, version: number) {
-  const target = `${path}.pre-v${version === 2 ? 3 : 2}-${crypto.randomUUID()}.sqlite`
+  const target = `${path}.pre-v${Math.max(2, version + 1)}-${crypto.randomUUID()}.sqlite`
   writeFileSync(target, db.serialize(), { flag: 'wx', mode: 0o600, flush: true })
   const copy = new Database(target, { readonly: true, strict: true })
   try {
@@ -53,11 +54,18 @@ export function migrate(db: Database, path: string) {
   db.run('PRAGMA foreign_keys = ON')
   db.transaction(() => {
     const version = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!.user_version
-    if (version === 3) return cleanupArtifacts(db, new Date().toISOString())
-    if (version > 3) throw new Error('Версия базы данных новее поддерживаемой')
+    if (version === 4) return cleanupArtifacts(db, new Date().toISOString())
+    if (version > 4) throw new Error('Версия базы данных новее поддерживаемой')
     const legacy = db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'items'").get()
     if (legacy && path && path !== ':memory:') backup(db, path, version)
     if (version < 2) migrateV2(db)
+    if (version < 3) migrateV3(db)
+    initInbox(db)
+    db.run('PRAGMA user_version = 4')
+  }).immediate()
+}
+
+export function migrateV3(db: Database) {
     db.run(`CREATE TABLE assistant_events (
       seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
       category TEXT NOT NULL CHECK(category IN ('${assistantCategories.join("','")}')),
@@ -76,7 +84,6 @@ export function migrate(db: Database, path: string) {
     initPush(db)
     initArtifacts(db)
     db.run('PRAGMA user_version = 3')
-  }).immediate()
 }
 
 export function migrateV2(db: Database) {

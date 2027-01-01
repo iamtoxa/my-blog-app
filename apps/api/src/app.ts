@@ -5,6 +5,8 @@ import type { Store } from './store'
 import { itemInput } from './validation'
 import { initialize } from './registry'
 import { startPushWorker } from './push-worker'
+import { startSignalWorker } from './signal'
+import { expireRequests } from './inbox-common'
 import { openapi } from './contracts'
 import { DomainError } from './domain'
 import { rest, restError } from './rest'
@@ -34,7 +36,15 @@ export function createApp(store: Store, secret: string) {
 
   let stopWorker: (() => void) | undefined
   return new Elysia()
-    .onStart(() => { stopWorker = startPushWorker(store.db) })
+    .onStart(() => {
+      expireRequests(store.db)
+      const stopPush = startPushWorker(store.db)
+      const stopSignals = startSignalWorker(store.db)
+      const sweep = setInterval(() => {
+        try { expireRequests(store.db) } catch { console.warn('Inbox: не удалось проверить сроки аренды') }
+      }, 5000)
+      stopWorker = () => { clearInterval(sweep); stopSignals(); stopPush() }
+    })
     .onRequest(({ request }) => {
       if (request.method === 'GET' && new URL(request.url).pathname === '/health') return
       const auth = Buffer.from(request.headers.get('authorization') ?? '')

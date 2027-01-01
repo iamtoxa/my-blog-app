@@ -1,4 +1,4 @@
-import { canProduce, legacyScopes, routes, type Actor, type Item, type Operation } from '@blog/shared'
+import { canProduce, isInboxOperation, legacyScopes, routes, type Actor, type Item, type Operation } from '@blog/shared'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema, type Tool } from '@modelcontextprotocol/sdk/types.js'
@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { Store } from './store'
 import { id, ideaFields, publicationFields } from './validation'
 import { fail, operation, safeError } from './domain'
-import { execute, operations } from './registry'
+import { execute, executeProducer, operations, producerOperations } from './registry'
 
 const byId = z.strictObject({ id })
 const hasChanges = (input: object) => Object.keys(input).length > 1
@@ -47,12 +47,12 @@ const legacy = {
     (store, { id, ...changes }, actor) => found(store.update(id, changes, 'publication', actor))),
 } satisfies Record<keyof typeof legacyScopes, unknown>
 
-const catalog = { ...legacy, ...operations }
+const catalog = { ...legacy, ...operations, ...producerOperations }
 export const tools: Tool[] = Object.entries(catalog).map(([name, op]) => {
   const readOnlyHint = name.startsWith('list_') || name.startsWith('get_')
   const inputSchema = z.toJSONSchema(op.input, { io: 'input', target: 'draft-7' }) as Tool['inputSchema']
   return { name, description: op.description, inputSchema, annotations: {
-    readOnlyHint, openWorldHint: name === 'create_assistant_event',
+    readOnlyHint, openWorldHint: name === 'create_assistant_event' || name === 'resolve_assistant_request',
     destructiveHint: !readOnlyHint && !/^(create_|append_|upsert_(publication|account)_snapshot|\w+_assistant_)/.test(name),
     idempotentHint: readOnlyHint || name.includes('_assistant_') || ['upsert_published_media', 'upsert_publication_snapshot', 'upsert_account_snapshot',
       'link_experiment_item', 'unlink_experiment_item'].includes(name),
@@ -61,14 +61,15 @@ export const tools: Tool[] = Object.entries(catalog).map(([name, op]) => {
 
 export async function handleMcp(request: Request, store: Store, actor: Actor = 'owner') {
   const server = new Server({ name: 'blog-api', version: '2.0.0' }, { capabilities: { tools: {} } })
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.filter(t => actor === 'owner' || canProduce(t.name)) }))
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: tools.filter(t => actor === 'producer' ? canProduce(t.name) : !isInboxOperation(t.name)) }))
   server.setRequestHandler(CallToolRequestSchema, ({ params }) => {
     const name = params.name
     try {
       if (actor !== 'owner' && !canProduce(name)) fail('FORBIDDEN', 'Недостаточно прав для этого инструмента')
       if (!Object.hasOwn(catalog, name)) fail('NOT_FOUND', 'Инструмент не найден')
       const input = params.arguments ?? {}
-      const data = Object.hasOwn(routes, name) ? execute(store, name as Operation, input, actor)
+      const data = isInboxOperation(name) ? executeProducer(store, name, input, actor)
+        : Object.hasOwn(routes, name) ? execute(store, name as Operation, input, actor)
         : legacy[name as keyof typeof legacy].run(store, input, actor)
       return { content: [{ type: 'text', text: JSON.stringify(data) }], structuredContent: { ...data } }
     } catch (error) {

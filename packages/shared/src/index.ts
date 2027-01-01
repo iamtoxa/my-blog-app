@@ -42,3 +42,4 @@ export type ItemEvent = {
 export * from './routes'
 export * from './assistant'
 export * from './push'
+export * from './inbox'

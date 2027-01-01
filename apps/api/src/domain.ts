@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { Store } from './store'
 export type { Actor }
 
-const codes = { INVALID_ARGUMENT: 400, NOT_FOUND: 404, CONFLICT: 409, FORBIDDEN: 403, UNAUTHENTICATED: 401, UNAVAILABLE: 503 }
+const codes = { RATE_LIMITED: 429, INVALID_ARGUMENT: 400, NOT_FOUND: 404, CONFLICT: 409, FORBIDDEN: 403, UNAUTHENTICATED: 401, UNAVAILABLE: 503 }
 export class DomainError extends Error {
   constructor(readonly code: keyof typeof codes, message: string, readonly currentRevision?: number) { super(message) }
   get status() { return codes[this.code] }

@@ -4,6 +4,7 @@ import { Bell, CalendarDays, ChartNoAxesCombined, ChevronDown, Columns3, FlaskCo
 import type { AssistantPage, Settings, Topic } from '@blog/shared'
 import { clearPrivateData, request, useSessionAction, type Session } from './api'
 import { Assistant } from './Assistant'
+import type { InboxDraft } from './InboxComposer'
 import { refreshAssistant } from './AssistantFeed'
 import { deviceId, setBadge } from './pwa'
 import { useV2, v2 } from './v2'
@@ -108,6 +109,8 @@ function target() {
 }
 function Workspace({ locked }: { locked: boolean }) {
   const { page, editor, set, timezone } = useUI()
+  // Keep the draft and any uncertain submission across navigation, never across sessions.
+  const draft = useState<InboxDraft>({ body: '' })
   const [pending, setPending] = useState(target)
   const [eventId, show] = useState<string | null>(null)
   function openEvent(id: string | null) {
@@ -116,8 +119,17 @@ function Workspace({ locked }: { locked: boolean }) {
   }
   useEffect(() => {
     const receive = () => setPending(target())
+    const refresh = () => { if (!document.hidden) void refreshAssistant() }
     window.addEventListener('pero-assistant', receive)
-    return () => window.removeEventListener('pero-assistant', receive)
+    window.addEventListener('focus', refresh)
+    window.addEventListener('online', refresh)
+    document.addEventListener('visibilitychange', refresh)
+    return () => {
+      window.removeEventListener('pero-assistant', receive)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('online', refresh)
+      document.removeEventListener('visibilitychange', refresh)
+    }
   }, [])
   useEffect(() => {
     if (pending) {
@@ -139,7 +151,7 @@ function Workspace({ locked }: { locked: boolean }) {
     <Header locked={locked} name={settings?.name} searchable={planning}/>
     <main className={s.wrap}>
       {planning && <><QueryStatus query={query}/>{settings && <Planning key={page} settings={settings}/>}</>}
-      {page === 'assistant' && <><QueryStatus query={query}/>{settings && <Assistant eventId={eventId} openEvent={openEvent} timezone={settings.timezone}/>}</>}
+      {page === 'assistant' && <><QueryStatus query={query}/>{settings && <Assistant eventId={eventId} openEvent={openEvent} timezone={settings.timezone} draft={draft}/>}</>}
       {page === 'analytics' && <Analytics/>}
       {page === 'experiments' && <Experiments/>}
       {page === 'settings' && <SettingsPage/>}

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query'
 import { ChartNoAxesCombined, CheckCheck, ChevronRight, CircleHelp, ClipboardList, FlaskConical, Lightbulb,
-  Mail, MailOpen, RefreshCw, Search, TriangleAlert, Trophy, X } from 'lucide-react'
+  List, Mail, MailOpen, MessagesSquare, RefreshCw, Search, TriangleAlert, Trophy, X } from 'lucide-react'
 import { assistantCategories, assistantStatuses, type AssistantDetail, type AssistantCategory, type AssistantEvent,
 type AssistantStatus } from '@blog/shared'
 import { client } from './api'
 import { changeRead, detail, emptyFilters, facts, feedOptions, groupEvents, refreshAssistant, statusNames, type Filters, type ReadChange } from './AssistantFeed'
 import { AssistantLinks } from './AssistantLinks'
+import { Inbox, OriginalRequest } from './Inbox'
+import type { InboxDraft, DraftState } from './InboxComposer'
 import { Notifications } from './Notifications'
 import { v2 } from './v2'
 import app from './App.module.scss'
@@ -64,12 +66,13 @@ function Summary({ event }: { event: AssistantEvent }) {
   return <dl className={s.facts}>{items.map(({ name, value }) => <div key={name}><dt>{name}</dt><dd>{value.toLocaleString('ru')}</dd></div>)}</dl>
 }
 
-function EventDetail({ eventId, timezone, openEvent }: Props & { eventId: string }) {
+function EventDetail({ eventId, timezone, openEvent, openRequest }: Props & { eventId: string; openRequest: (id: string) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const opened = useRef(false)
   const query = useQuery({ queryKey: ['v2', detail, { id: eventId }], queryFn: () => v2<AssistantDetail>(detail, { id: eventId }), refetchInterval: poll })
   const { mutate, isPending, isError } = useMutation(readOptions)
   const event = query.data?.event
+  const requestId = event?.related.find(link => link.kind === 'assistant_request')?.id
   const close = () => openEvent(null)
   useEffect(() => {
     const el = dialog.current!
@@ -93,10 +96,11 @@ function EventDetail({ eventId, timezone, openEvent }: Props & { eventId: string
         <Meta event={event}/>
         <h3>{event.title}</h3>
         <div className={s.byline}>{actors[event.actorKind]} · <time dateTime={event.occurredAt}>{stamp(event.occurredAt)}</time> · {timezone}</div>
+        {requestId && <OriginalRequest id={requestId} timezone={timezone}/>}
         <p className={s.body}>{event.body}</p>
         {(event.status === 'started' || event.status === 'progress') && <p className={s.muted}>В этой записи нет подтверждения завершения.</p>}
         <Summary event={event}/>
-        <AssistantLinks links={query.data.related} artifacts={query.data.artifacts} openEvent={openEvent}/>
+        <AssistantLinks links={query.data.related} artifacts={query.data.artifacts} openEvent={openEvent} openRequest={openRequest}/>
         {event.createdAt !== event.occurredAt && <p className={s.muted}>Записано: {stamp(event.createdAt)}</p>}
         {isError && <p role="alert">Не удалось подтвердить отметку о прочтении. Проверьте статус и повторите.</p>}
         <ReadButton full event={event} busy={isPending || !query.isFetchedAfterMount} toggle={mutate}/>
@@ -105,7 +109,19 @@ function EventDetail({ eventId, timezone, openEvent }: Props & { eventId: string
   </dialog>
 }
 
-export function Assistant({ eventId, openEvent, timezone }: Props) {
+export function Assistant({ eventId, openEvent, timezone, draft }: Props & { draft?: DraftState }) {
+  const localDraft = useState<InboxDraft>({ body: '' })
+  const [dialog, setDialog] = useState<{ id?: string } | null>(null)
+  function openRequest(id: string) {
+    if (eventId) openEvent(null)
+    setDialog({ id })
+  }
+  useEffect(() => {
+    const feed = () => setDialog(null)
+    if (eventId) feed()
+    window.addEventListener('pero-assistant', feed)
+    return () => window.removeEventListener('pero-assistant', feed)
+  }, [eventId])
   const [filters, setFilters] = useState(emptyFilters)
   const [search, setSearch] = useState('')
   useEffect(() => {
@@ -114,6 +130,7 @@ export function Assistant({ eventId, openEvent, timezone }: Props) {
   }, [filters.search])
   const applied = { ...filters, search: filters.search.trim() ? search : '' }
   const filtered = Object.values(applied).some(Boolean)
+  // The header's badge query is disabled throughout Assistant, including Dialog.
   const query = useInfiniteQuery({ ...feedOptions(applied), refetchInterval: poll })
   const read = useMutation(readOptions)
   const first = query.data?.pages[0]
@@ -125,10 +142,16 @@ export function Assistant({ eventId, openEvent, timezone }: Props) {
   const groups = useMemo(() => groupEvents(query.data?.pages ?? [], timezone), [query.data, query.dataUpdatedAt, timezone])
   return <section className={s.screen}>
     <header className={s.heading}><h1>Ассистент</h1><span>{timezone === 'Europe/Moscow' ? 'МСК' : timezone}</span>
-      <button className={s.action} disabled={!first?.unreadCount || read.isPending} onClick={() => first && read.mutate({ cutoff: first.cutoff })}>
+      {!dialog && <button className={s.action} disabled={!first?.unreadCount || read.isPending} onClick={() => first && read.mutate({ cutoff: first.cutoff })}>
         <CheckCheck aria-hidden/>Отметить все прочитанными
-      </button>
+      </button>}
     </header>
+    <div className={s.views} role="group" aria-label="Раздел ассистента">
+      <button aria-pressed={!dialog} onClick={() => setDialog(null)}><List aria-hidden/>Лента</button>
+      <button aria-pressed={!!dialog} onClick={() => setDialog({})}><MessagesSquare aria-hidden/>Диалог</button>
+    </div>
+    {dialog ? <Inbox id={dialog.id} timezone={timezone} openEvent={openEvent} openRequest={openRequest}
+      showAll={() => setDialog({})} draft={draft ?? localDraft}/> : <>
     <Notifications/>
     <FiltersBar filters={filters} update={setFilters} count={first?.unreadCount}/>
     {read.isError && <p role="alert">Не удалось подтвердить отметку о прочтении. Проверьте статус и повторите.</p>}
@@ -159,7 +182,7 @@ export function Assistant({ eventId, openEvent, timezone }: Props) {
             </button>
             {unconfirmed && <p className={s.muted}>В показанных событиях нет подтверждения завершения.</p>}
             {Object.keys(event.summary).length > 0 && <details><summary>Показатели</summary><Summary event={event}/></details>}
-            <AssistantLinks links={event.related} openEvent={openEvent}/>
+            <AssistantLinks links={event.related} openEvent={openEvent} openRequest={openRequest}/>
           </div>
         </article>
       })}
@@ -167,6 +190,7 @@ export function Assistant({ eventId, openEvent, timezone }: Props) {
     {query.hasNextPage && <button className={`${app.button} ${s.more}`} disabled={query.isFetching} onClick={() => query.fetchNextPage()}>
       {query.isFetchingNextPage ? 'Загрузка…' : query.isFetchNextPageError ? 'Повторить' : 'Показать ещё'}
     </button>}
-    {eventId && <EventDetail key={eventId} eventId={eventId} timezone={timezone} openEvent={openEvent}/>}
+    </>}
+    {eventId && <EventDetail key={eventId} eventId={eventId} timezone={timezone} openEvent={openEvent} openRequest={openRequest}/>}
   </section>
 }

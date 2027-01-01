@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, test, expect } from 'bun:test'
-import { canProduce, legacyScopes, routes } from '@blog/shared'
+import { canProduce, inboxRoutes, inboxScopes, legacyScopes, routes } from '@blog/shared'
 import { createApp } from '../src/app'
-import { contracts } from '../src/contracts'
+import { contracts, producerContracts } from '../src/contracts'
 import { openStore, type Store } from '../src/store'
 import { CallToolResultSchema, ListToolsResultSchema } from '@modelcontextprotocol/sdk/types.js'
 
@@ -53,12 +53,26 @@ test('catalog, generated JSON Schema, permissions and OpenAPI agree', async () =
   const all = ListToolsResultSchema.parse(await rpc('tools/list', {}, 'owner')).tools
   const producer = ListToolsResultSchema.parse(await rpc('tools/list', {})).tools
   expect(all.map(t => t.name).sort()).toEqual([...Object.keys(routes), ...Object.keys(legacyScopes)].sort())
-  expect(producer.map(t => t.name)).toEqual(all.map(t => t.name).filter(canProduce))
-  expect(producer).toHaveLength(41)
+  expect(producer.map(t => t.name)).toEqual([...all.map(t => t.name).filter(canProduce), ...Object.keys(inboxScopes)])
+  expect(producer).toHaveLength(46)
+  expect(producerContracts).toHaveLength(5)
+  for (const tool of producerContracts) {
+    expect(tool.rest).toBeNull()
+    expect(tool.inputSchema.additionalProperties).toBe(false)
+    expect(tool.annotations).toMatchObject({ readOnlyHint: tool.scope === 'assistant:requests_read', destructiveHint: false, idempotentHint: true })
+    expect(producer.find(t => t.name === tool.name)?.inputSchema).toEqual(tool.inputSchema)
+    expect(await rpc('tools/call', { name: tool.name, arguments: {} }, 'owner')).toMatchObject({ isError: true, structuredContent: { code: 'FORBIDDEN' } })
+  }
   expect(contracts).toHaveLength(36)
-  expect(await Bun.file(new URL('../../../docs/mcp-v2-tools.json', import.meta.url)).json()).toEqual(JSON.parse(JSON.stringify(contracts)))
+  expect(await Bun.file(new URL('../../../docs/mcp-v2-tools.json', import.meta.url)).json()).toEqual(JSON.parse(JSON.stringify([...contracts, ...producerContracts])))
   const spec = await (await send('GET', '/api/v2/openapi.json')).json()
   expect(spec.openapi).toBe('3.1.0')
+  const ownerSpec = await (await send('GET', '/api/v2/openapi.json', undefined, 'owner')).json()
+  for (const { path, method } of Object.values(inboxRoutes)) {
+    const url = path.replace(':id', '{id}')
+    expect(spec.paths[url]).toBeUndefined()
+    expect(ownerSpec.paths[url][method.toLowerCase()].security).toEqual([{ session: [] }])
+  }
   for (const contract of contracts) {
     expect(contract.inputSchema.additionalProperties).toBe(false)
     expect(contract.annotations?.readOnlyHint).toBe(contract.rest.method === 'GET')

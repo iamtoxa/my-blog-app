@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { canProduce, matchRoute, ownerRoute, producerScopes } from '@blog/shared'
+import { canProduce, isInboxOperation, matchRoute, ownerRoute, producerScopes } from '@blog/shared'
 
 export type Config = { api: string; secret: string; token: string; password: string; origin: string; local: boolean; producerToken?: string; apiToken?: string }
 const ttl = 7 * 86400
@@ -49,7 +49,7 @@ export function createBff(config: Config) {
         redirect: 'error', signal: AbortSignal.timeout(path.split('?')[0].endsWith('/file') ? 120000 : 10000),
       })
       const outgoing = new Headers({ 'cache-control': 'no-store' })
-      for (const key of ['content-type', 'content-disposition', 'x-content-type-options', 'allow', 'mcp-protocol-version']) {
+      for (const key of ['content-type', 'content-disposition', 'x-content-type-options', 'allow', 'mcp-protocol-version', 'retry-after']) {
         const value = res.headers.get(key)
         if (value) outgoing.set(key, value)
       }
@@ -76,10 +76,11 @@ export function createBff(config: Config) {
       }
       const limit = rateLimit(restricted ? 'producer' : 'mcp')
       if (limit) return limit
-      if (restricted && method === 'POST') {
+      if (method === 'POST') {
         const rpc = await req.clone().json().catch(() => null)
         if (!rpc || Array.isArray(rpc)) return problem(400, 'Ожидается один запрос MCP')
-        if (rpc.method === 'tools/call' && (typeof rpc.params?.name !== 'string' || !canProduce(rpc.params.name))) {
+        if (rpc.method === 'tools/call' && (typeof rpc.params?.name !== 'string' ||
+          (restricted ? !canProduce(rpc.params.name) : isInboxOperation(rpc.params.name)))) {
           const data = { code: 'FORBIDDEN', message: 'Недостаточно прав для этого инструмента' }
           return Response.json({ jsonrpc: '2.0', id: rpc.id ?? null, result: {
             isError: true, structuredContent: data, content: [{ type: 'text', text: JSON.stringify(data) }],
@@ -135,7 +136,9 @@ export function createBff(config: Config) {
       const sessionRoute = ownerRoute(method, path)
       if (sessionRoute) {
         if (direct) return problem(403, 'Нужна сессия владельца')
-        if (url.search && !(sessionRoute.kind === 'file' && url.search === '?download=true')) return problem(400, 'Неизвестный параметр запроса')
+        if (sessionRoute.kind === 'inbox') {
+          for (const key of url.searchParams.keys()) if (!sessionRoute.query.includes(key)) return problem(400, 'Неизвестный параметр запроса')
+        } else if (url.search && !(sessionRoute.kind === 'file' && url.search === '?download=true')) return problem(400, 'Неизвестный параметр запроса')
         return proxy(req, path + url.search)
       }
       const match = matchRoute(method, path)

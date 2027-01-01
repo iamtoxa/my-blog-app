@@ -31,13 +31,19 @@ test('BFF constructs trusted roles, separates tokens, preserves filters and bloc
     const id = crypto.randomUUID()
     for (const [method, target] of [['GET', 'push/config'], ['GET', 'push/subscriptions'], ['POST', 'push/test'],
       ['PATCH', 'notification-settings'], ['POST', `events/${id}/read`], ['POST', 'events/read-all'], ['GET', `artifacts/${id}/file`],
-      ['DELETE', `push/subscriptions/${id}`]]) {
+      ['DELETE', `push/subscriptions/${id}`], ['GET', 'requests'], ['POST', 'requests'], ['GET', `requests/${id}`],
+      ['GET', 'requests/integration/status'], ['POST', `requests/${id}/cancel`], ['POST', `requests/${id}/resignal`]]) {
       expect((await send('/api/v2/assistant/' + target, 'direct', method)).status).toBe(403)
       expect((await send('/api/v2/assistant/' + target, undefined, method)).status).toBe(401)
     }
     const call = (name: string) => send('/mcp', 'producer', 'POST', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name } })
     for (const name of ['delete_idea', 'archive_item', 'update_blog_settings', 'mark_assistant_event_read', 'send_push', 'unknown']) {
       expect(await (await call(name)).json()).toMatchObject({ result: { isError: true, structuredContent: { code: 'FORBIDDEN' } } })
+    }
+    for (const name of ['list_assistant_requests', 'get_assistant_request', 'claim_assistant_request',
+      'update_assistant_request_progress', 'resolve_assistant_request']) {
+      const denied = await send('/mcp', 'legacy', 'POST', { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name } })
+      expect(await denied.json()).toMatchObject({ result: { isError: true, structuredContent: { code: 'FORBIDDEN' } } })
     }
     expect(requests).toBe(0)
     const search = '?search=%D0%AF&excludeDecisions=deferred&excludeDecisions=rejected&limit=1'

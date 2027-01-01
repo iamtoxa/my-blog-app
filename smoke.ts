@@ -20,8 +20,9 @@ const token = crypto.randomUUID()
 const producer = crypto.randomUUID()
 const apiToken = crypto.randomUUID()
 const password = crypto.randomUUID()
+const noSignals = { ASSISTANT_SIGNAL_ENABLED: 'false', ASSISTANT_SIGNAL_GITHUB_TOKEN: '' }
 const start = (entry: string, env: Record<string, string>) => Bun.spawn(['bun', entry], {
-  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, VAPID_PRIVATE_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_SUBJECT: '', ...env },
+  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, VAPID_PRIVATE_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_SUBJECT: '', ...env, ...noSignals },
   stdout: 'ignore', stderr: 'ignore', timeout: 90000, killSignal: 'SIGKILL',
 })
 async function ready(base: string, server: ReturnType<typeof start>) {
@@ -41,7 +42,8 @@ async function tool(name: string, args: object, credential = token) {
   })
   assert.equal(response.status, 200, name)
   const { result, error } = await response.json()
-  assert(!error && !result?.isError && result?.structuredContent, `MCP failed: ${name}`)
+  assert(!error && !result?.isError && result?.structuredContent,
+    `MCP failed: ${name} (${error?.code ?? result?.structuredContent?.code ?? 'invalid response'})`)
   return result.structuredContent
 }
 
@@ -58,12 +60,133 @@ async function producerComment(itemId: string, body: string) {
   assert.equal((await denied.json()).code, 'FORBIDDEN')
 }
 
-async function smoke(page: Page) {
+function monitor(page: Page, errors: string[]) {
   page.setDefaultTimeout(5000)
-  const errors: string[] = []
   page.on('pageerror', e => errors.push(e.name))
   page.on('request', req => { if (!req.url().startsWith(origin + '/')) errors.push('Off-origin request') })
   page.on('response', r => { if (r.status() >= 400) errors.push(`${r.status()} ${new URL(r.url()).pathname}`) })
+}
+
+async function smokeInbox(page: Page, artifactId: string, sha256: string, errors: string[]) {
+  const requests = origin + '/api/v2/assistant/requests'
+  const health = async () => {
+    const response = await page.request.get(requests + '/integration/status')
+    assert.equal(response.status(), 200)
+    const status = await response.json()
+    assert.equal(status.queueEnabled, true)
+    assert.equal(status.signalEnabled, false)
+    return status
+  }
+  await page.goto(origin + '/?assistant=feed')
+  await page.getByRole('button', { name: 'Диалог', exact: true }).click()
+  const body = 'Пришли отчёт по публикации в PDF.'
+  await page.getByLabel('Сообщение ассистенту').fill(body)
+  const [sent] = await Promise.all([
+    page.waitForResponse(r => r.url() === requests && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Отправить', exact: true }).click(),
+  ])
+  assert.equal(sent.status(), 201)
+  const { request, action, signalState } = await sent.json()
+  assert.equal(action, 'created')
+  assert.equal(signalState, 'disabled')
+  assert.equal(request.actorKind, 'owner')
+  assert.equal(request.status, 'queued')
+  assert.equal(request.clientRequestId, sent.request().postDataJSON().clientRequestId)
+  const { id } = request
+  const message = (device: Page) => device.locator(`[data-request-id="${id}"]`)
+  const row = message(page)
+  await row.locator('[data-status="queued"]').waitFor()
+  assert.equal((await health()).queuedCount, 1)
+
+  const queue = await tool('list_assistant_requests', { status: 'queued' }, producer)
+  assert.equal(queue.requests[0].id, id)
+  assert(!('body' in queue.requests[0]))
+  const claim = await tool('claim_assistant_request', { requestId: id, claimKey: 'smoke:claim' }, producer)
+  assert.equal(claim.action, 'claimed')
+  assert.equal(claim.request.id, id)
+  assert.equal(claim.request.status, 'in_progress')
+  assert.equal((await tool('get_assistant_request', { id }, producer)).request.body, body)
+  const progressText = 'Сверяю показатели публикации'
+  const progress = await tool('update_assistant_request_progress', { id, leaseId: claim.leaseId,
+    expectedRevision: claim.request.revision, idempotencyKey: 'smoke:progress', progressText }, producer)
+  assert.equal(progress.action, 'updated')
+  await row.locator('[data-status="in_progress"]').waitFor({ timeout: 8000 })
+  await row.getByText(progressText, { exact: true }).waitFor({ timeout: 8000 })
+
+  async function checkLayout(stage: string) {
+    await page.evaluate(async () => { await document.fonts.ready })
+    for (const width of [320, 390, 430, 860, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+        Array.from(document.querySelectorAll('article, form, [role=region]')).every(el => el.scrollWidth <= el.clientWidth + 1)),
+        `Inbox ${stage} overflow at ${width}px`)
+      if (process.argv.includes('--screenshots') && width === 390) await page.screenshot({ path: '.turbo/inbox.png' })
+    }
+  }
+  await checkLayout('in progress')
+
+  const answer = { id, leaseId: claim.leaseId, expectedRevision: progress.request.revision, idempotencyKey: 'smoke:resolve',
+    status: 'completed', title: 'Отчёт готов', body: 'Показатели публикации — в приложенном PDF.',
+    related: [{ kind: 'artifact', id: artifactId }] }
+  const result = await tool('resolve_assistant_request', answer, producer)
+  assert.equal(result.action, 'created')
+  assert.equal(result.request.status, 'completed')
+  assert.equal(result.request.responseEventId, result.event.id)
+  assert.equal(result.request.artifacts.length, 1)
+  assert.equal(result.request.artifacts[0].artifactId, artifactId)
+  assert.equal(result.request.artifacts[0].sha256, sha256)
+  const replay = await tool('resolve_assistant_request', answer, producer)
+  assert.equal(replay.action, 'unchanged')
+  assert.equal(replay.event.id, result.event.id)
+  assert.equal(replay.request.revision, result.request.revision)
+  assert.equal(replay.pushQueuedCount, 0)
+  const { events } = await tool('list_assistant_events', { operationId: `request:${id}` }, producer)
+  assert.equal(events.length, 1)
+  assert.equal(events[0].id, result.event.id)
+  const status = await health()
+  assert.equal(status.queuedCount, 0)
+  assert.equal(status.lastClaimedAt, claim.request.claimedAt)
+  assert.equal(status.lastResponseAt, result.request.finishedAt)
+
+  const file = `/api/v2/assistant/artifacts/${artifactId}/file`
+  async function checkAnswer(device: Page) {
+    const pair = message(device)
+    await pair.locator('[data-status="completed"]').waitFor({ timeout: 8000 })
+    await pair.getByText(body, { exact: true }).waitFor()
+    await pair.getByText(answer.body, { exact: true }).waitFor()
+    assert.equal(await pair.getByRole('link', { name: 'Просмотр' }).getAttribute('href'), file)
+    const download = pair.getByRole('link', { name: 'Скачать' })
+    assert.equal(await download.getAttribute('download'), 'Отчёт.pdf')
+    const href = await download.getAttribute('href')
+    assert.equal(href, file + '?download=true')
+    return href
+  }
+  await checkAnswer(page)
+  await checkLayout('completed')
+
+  const second = await page.context().browser()!.newContext({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+  try {
+    const mobile = await second.newPage()
+    monitor(mobile, errors)
+    await mobile.goto(`${origin}/?assistant=${result.event.id}`)
+    await mobile.getByLabel('Пароль').fill(password)
+    await mobile.getByRole('button', { name: 'Войти', exact: true }).click()
+    const sheet = mobile.getByRole('dialog')
+    await sheet.getByText(answer.title, { exact: true }).waitFor()
+    await sheet.getByText(body, { exact: true }).waitFor()
+    await sheet.getByRole('button', { name: 'Отметить непрочитанным' }).waitFor()
+    await sheet.getByRole('button', { name: 'Открыть диалог' }).click()
+    const href = await checkAnswer(mobile)
+    const attachment = await mobile.request.get(origin + href)
+    assert.equal(attachment.status(), 200)
+    assert.match(attachment.headers()['content-disposition'], /^attachment/)
+    assert.equal(Bun.CryptoHasher.hash('sha256', await attachment.body(), 'hex'), sha256)
+  } finally { await second.close() }
+}
+
+async function smoke(page: Page) {
+  const errors: string[] = []
+  monitor(page, errors)
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const click = (name: string) => button(name).click()
   const text = (value: string) => page.getByText(value, { exact: true })
@@ -330,7 +453,8 @@ async function smoke(page: Page) {
   await page.waitForFunction(title => Array.from(document.querySelectorAll('dialog input,dialog textarea')).some(el => (el as HTMLInputElement).value === title), media)
   await page.goto(origin + '/api/docs')
   await page.locator('.swagger-ui .opblock').first().waitFor({ timeout: 10000 })
-  assert.equal(await page.locator('.swagger-ui .opblock').count(), 36)
+  assert.equal(await page.locator('.swagger-ui .opblock').count(), 42)
+  await smokeInbox(page, artifactId, sha256, errors)
   assert.deepEqual(errors, [])
 }
 
@@ -342,15 +466,15 @@ try {
     MCP_TOKEN: token, MCP_PRODUCER_TOKEN: producer, API_TOKEN: apiToken,
   }))
   await Promise.all([ready(api, servers[0]), ready(origin, servers[1])])
-  const browser = await chromium.launch({ channel: 'chrome', timeout: 15000 })
+  const browser = await chromium.launch({ channel: 'chrome', timeout: 15000, env: { ...process.env, ...noSignals } })
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 980 } })
     const page = await context.newPage()
-    const timer = setTimeout(() => void page.close(), 55000)
+    const timer = setTimeout(() => void page.close(), 65000)
     try { await smoke(page) } finally { clearTimeout(timer) }
   } finally { await browser.close() }
 } finally {
   for (const server of servers) server.kill('SIGKILL')
   await Promise.all(servers.map(server => server.exited))
 }
-console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics, producer access, PWA, Assistant deep link and private PDF OK')
+console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics, producer access, PWA, Assistant deep link, private PDF and V4 inbox across two contexts OK')

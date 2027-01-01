@@ -1,6 +1,7 @@
 import type { AssistantCategory, AssistantEvent, AssistantPage, AssistantStatus } from '@blog/shared'
 import { client, request } from './api'
 import { localDay, shiftDay, toDate } from './model'
+import { refreshInbox } from './InboxApi'
 import { v2 } from './v2'
 
 export type { AssistantPage } from '@blog/shared'
@@ -26,8 +27,11 @@ export function changeRead(change: ReadChange) {
   if ('cutoff' in change) return request<void>(base + 'read-all', 'POST', { cutoff: change.cutoff })
   return request<void>(`${base}${encodeURIComponent(change.id)}/${change.read ? 'read' : 'unread'}`, 'POST', {})
 }
-export async function refreshAssistant() {
+export async function refreshEvents() {
   await Promise.all([list, detail].map(name => client.invalidateQueries({ queryKey: ['v2', name] })))
+}
+export async function refreshAssistant() {
+  await Promise.all([refreshEvents(), refreshInbox()])
 }
 
 export const statusNames = {

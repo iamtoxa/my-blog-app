@@ -1,3 +1,5 @@
+import { isInboxOperation } from './inbox'
+
 // Public paths, allowed filters and permissions are shared by the client, BFF and API.
 const page = 'limit cursor'
 const range = `source capturedFrom capturedTo ${page}`
@@ -50,6 +52,7 @@ export const legacyScopes = {
 export const producerScopes = ['items:read', 'items:create', 'items:update', 'settings:read', 'analytics:read', 'analytics:write', 'experiments:read', 'experiments:write',
   'assistant:read', 'assistant:write', 'assistant:artifact_write']
 export function canProduce(name: string) {
+  if (isInboxOperation(name)) return true
   const scope = Object.hasOwn(routes, name) ? routes[name as Operation].scope :
     Object.hasOwn(legacyScopes, name) ? legacyScopes[name as keyof typeof legacyScopes] : ''
   return producerScopes.includes(scope)

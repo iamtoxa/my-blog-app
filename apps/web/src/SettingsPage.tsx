@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, ShieldCheck } from 'lucide-react'
-import type { Settings, Topic } from '@blog/shared'
+import { inboxScopes, type Settings, type Topic } from '@blog/shared'
 import { request, type Session } from './api'
 import { useCommand, useV2 } from './v2'
 import { weekdays } from './model'
 import { QueryStatus } from './Workspace'
 import { Notifications } from './Notifications'
+import { InboxHealthPanel } from './InboxHealthPanel'
 import ui from './App.module.scss'
 import s from './SettingsPage.module.scss'
 
@@ -72,7 +73,10 @@ export function SettingsPage() {
     <h1>Настройки</h1>
     <div className="col-span-full min-w-0"><Notifications/></div>
     <QueryStatus query={blog}/>
-    {blog.data && <Plan settings={blog.data.settings}/>}
+    {blog.data && <div className="grid gap-4 min-w-0">
+      <Plan settings={blog.data.settings}/>
+      <InboxHealthPanel timezone={blog.data.settings.timezone}/>
+    </div>}
     <div className="grid gap-4 min-w-0">
       <section className={s.panel}>
         <h2>Направления</h2>
@@ -90,8 +94,11 @@ export function SettingsPage() {
         <a className={ui.textButton} href="/api/docs" target="_blank" rel="noopener noreferrer">Swagger UI · REST V2 ↗</a>
         {access && <><div>Продюсер MCP · {access.producer ? 'Включён' : 'Отключён'}</div>
           <div>Прямой REST V2 · {access.rest ? 'Включён' : 'Отключён'}</div>
-          <details><summary>Права ограниченных токенов</summary><p>{access.scopes.join(' · ')}</p></details></>}
-        <p>Только владелец может менять настройки, архивировать и удалять. Основной MCP-токен имеет полный доступ. Для отзыва или замены отдельного токена измените секреты сервиса web в Coolify и пересоздайте этот контейнер.</p>
+          <details><summary>Права ограниченных токенов</summary>
+            <p>Общие для MCP и REST: {access.scopes.join(' · ')}</p>
+            <p>Только продюсер MCP: {[...new Set(Object.values(inboxScopes))].join(' · ')}</p>
+          </details></>}
+        <p>Только владелец может менять настройки, архивировать и удалять. Отправлять и отменять поручения можно только в приложении. Основной MCP-токен не даёт права обрабатывать поручения. Для замены токена измените секреты сервиса web в Coolify и пересоздайте контейнер.</p>
       </section>
     </div>
   </div>

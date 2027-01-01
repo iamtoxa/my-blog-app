@@ -7,7 +7,7 @@
 - Сессия владельца (`HttpOnly`) — веб-интерфейс и полный REST. Для записи браузером требуются `Origin` из `PUBLIC_ORIGIN` и `X-Pero: 1`. Полный `MCP_TOKEN` — только `/mcp`, права владельца. Сохраните его для старого клиента до согласованного перехода.
 - `MCP_PRODUCER_TOKEN` — только `/mcp`; `API_TOKEN` — только прямой REST V2. Задайте **разные** значения в секретах `web`, не передавайте их клиентскому JS. Оба опциональны: пустая переменная отключает соответствующий канал. Заголовок `Authorization: Bearer <значение>`; перенаправления запрещены. Лимит каждого токена — 240 запросов за 60 секунд на процесс. Смена/отзыв — пересоздать `web`, базу и `api` не трогать. `API_SECRET` — только внутри сети сервисов.
 - Авторизация привязана к каналу. `authorKind`, `origin` и контекст прав устанавливает сервер. Старый полный MCP-токен не позволяет отличить продюсера от владельца. Не передавайте ключ в URL, чат, конфигурацию агента в Git или логи.
-- Приватный Site **не обновляется** вместе с сервером. После бэкапа, деплоя и проверки чтения V1/V2 продюсер отдельно добавляет в существующий allowlist **семь методов Ассистента** ниже с точными `inputSchema`. Сохранить 10 методов V1 без удаления и 24 разрешённых метода V2. Итого 41 метод для ограниченного токена, 48 для полного. Не добавлять строки «нет» или UI-маршруты. Ограничения действуют и для прямого `tools/call`. [Контракты, лимиты и сценарий с PDF](assistant.md).
+- Приватный Site **не обновляется** вместе с сервером. После бэкапа, деплоя и проверки чтения Dot отдельно добавляет к прежним 41 методам (10 V1 без удаления, 24 V2, 7 V3) ровно пять инструментов V4 ниже с точными `inputSchema`. Итого **46** upstream для `MCP_PRODUCER_TOKEN`, **47** с локальным `get_bridge_status`. У `MCP_TOKEN` остаются прежние 48 без этих пяти. Не добавляйте строки «нет» или UI-маршруты. Ограничения действуют и для прямого `tools/call`. [Лента и PDF](assistant.md) · [Диалог, настройка и проверка Dot](assistant-inbox.md).
 
 [Машиночитаемые схемы](mcp-v2-tools.json) — массив `{name,description,inputSchema,annotations,scope,producer,rest}`. Для MCP копируются только первые четыре поля. `producer` — принадлежность allowlist, `scope` — требуемое право. Регенерация из корня: `bun apps/api/export-contracts.ts`. `bun run test` сверяет с каталогом сервера. Не все межполевые ограничения выражаются JSON Schema; действуют также проверки ниже.
 
@@ -53,6 +53,15 @@
 | `upload_assistant_artifact_chunk` | POST `/assistant/artifacts/:uploadId/chunks` | assistant:artifact_write | да | index, bytesReceived, action |
 | `get_assistant_artifact_upload` | GET `/assistant/artifacts/:uploadId/upload` | assistant:artifact_write | да | artifactId, status, receivedIndices, bytesReceived, expiresAt |
 | `complete_assistant_artifact` | POST `/assistant/artifacts/:uploadId/complete` | assistant:artifact_write | да | artifactId, fileName, mimeType, sizeBytes, sha256, status |
+| `list_assistant_requests` | — | assistant:requests_read | да | requests без текста, nextCursor, activeCount |
+| `get_assistant_request` | — | assistant:requests_read | да | request после захвата, history |
+| `claim_assistant_request` | — | assistant:requests_process | да | action, request?, leaseId?, leaseExpiresAt? |
+| `update_assistant_request_progress` | — | assistant:requests_process | да | request, leaseExpiresAt, action |
+| `resolve_assistant_request` | — | assistant:requests_process | да | request, event, action, pushQueuedCount |
+
+Последние пять строк — только MCP продюсера (`rest: null`), не прямой REST. JSON содержит 36 общих контрактов V2/V3 и пять V4, без V1. `API_TOKEN` не получает новых полномочий: ответы V4 исключены также из выдачи и чтения событий V3 через этот токен. Для результата зарезервированы `operationId=request:<UUID>` и серверная связь `assistant_request`. Не создавайте ответ через `create_assistant_event`.
+
+Только сессия владельца: `GET` и `POST /assistant/requests`, `GET /assistant/requests/:id`, `POST /assistant/requests/:id/cancel`, `POST /assistant/requests/:id/resignal`, `GET /assistant/requests/integration/status`. Эти шесть операций входят в OpenAPI владельца (42 операции), но не в MCP. Браузер не получает аренду. [Примеры аргументов и обработка повторов](assistant-inbox.md).
 
 ## Семантика
 

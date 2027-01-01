@@ -10,7 +10,7 @@ import s from './Assistant.module.scss'
 const sections = { calendar: 'Календарь', ideas: 'Банк идей', production: 'Производство', analytics: 'Аналитика',
   experiments: 'Эксперименты', settings: 'Настройки', assistant: 'Ассистент' } as const
 const names = { item: 'Карточка', experiment: 'Эксперимент', analytics: 'Аналитика', assistant_event: 'Связанное событие',
-  section: 'Раздел', artifact: 'Документ PDF' }
+  section: 'Раздел', artifact: 'Документ PDF', assistant_request: 'Сообщение Антона' }
 const size = new Intl.NumberFormat('ru', { maximumFractionDigits: 1 })
 function fileSize(bytes: number) {
   if (bytes < 1024) return `${bytes} Б`
@@ -26,8 +26,8 @@ function Pdf({ id, label, file }: { id: string; label?: string; file?: ArtifactM
   </div>
 }
 
-type Props = { links: AssistantLink[]; artifacts?: ArtifactMeta[]; openEvent: (id: string | null) => void }
-export function AssistantLinks({ links, artifacts, openEvent }: Props) {
+type Props = { links: AssistantLink[]; artifacts?: ArtifactMeta[]; openEvent: (id: string | null) => void; openRequest: (id: string) => void }
+export function AssistantLinks({ links, artifacts, openEvent, openRequest }: Props) {
   const card = useMutation({ networkMode: 'always', mutationFn: (id: string) => v2<{ item: CardSummary }>('get_item_v2', { id }) })
   function follow({ kind, section, id }: AssistantLink) {
     if (kind === 'item' && id) {
@@ -51,6 +51,8 @@ export function AssistantLinks({ links, artifacts, openEvent }: Props) {
       const { kind, id, label, section } = link
       const sectionName = kind === 'section' && section && Object.hasOwn(sections, section) ? sections[section] : undefined
       const name = label ?? sectionName ?? names[kind]
+      if (kind === 'assistant_request' && id) return <button key={index} type="button" className={s.link}
+        onClick={() => openRequest(id)} aria-label="Открыть диалог" title={names.assistant_request}>Открыть диалог<ArrowUpRight aria-hidden/></button>
       if (kind === 'artifact' && id && !artifacts) return <Pdf key={index} id={id} label={label}/>
       if (kind === 'artifact' && artifacts?.some(file => file.artifactId === id)) return null
       const available = kind === 'analytics' || sectionName || (id && ['item', 'experiment', 'assistant_event'].includes(kind))

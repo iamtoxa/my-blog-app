@@ -1,6 +1,11 @@
-import { canProduce, routes, type Operation } from '@blog/shared'
+import { canProduce, inboxRoutes, inboxScopes, isInboxOperation, routes, type InboxRoute, type Operation } from '@blog/shared'
+import { z } from 'zod'
+import { ownerInputs } from './inbox-owner'
 import { tools } from './mcp'
 
+export const producerContracts = tools.filter(tool => isInboxOperation(tool.name)).map(tool => ({
+  ...tool, producer: true, scope: inboxScopes[tool.name as keyof typeof inboxScopes], rest: null,
+}))
 export const contracts = tools.filter(tool => Object.hasOwn(routes, tool.name)).map(tool => {
   const { method, path, scope } = routes[tool.name as Operation]
   return { ...tool, scope, producer: canProduce(tool.name), rest: { method, path } }
@@ -8,7 +13,13 @@ export const contracts = tools.filter(tool => Object.hasOwn(routes, tool.name)).
 
 export function openapi(restricted = false) {
   const paths: Record<string, Record<string, object>> = {}
-  for (const tool of contracts) {
+  const owner = (Object.keys(inboxRoutes) as InboxRoute[]).map(name => {
+    const rest = inboxRoutes[name]
+    const input = rest.path.includes(':id') ? ownerInputs[name].extend({ id: z.uuid() }) : ownerInputs[name]
+    return { rest, name: `owner_inbox_${name}`, producer: false, scope: 'assistant:owner',
+      description: `Диалог владельца · ${name}`, inputSchema: z.toJSONSchema(input, { io: 'input', target: 'draft-7' }) as typeof tools[number]['inputSchema'] }
+  })
+  for (const tool of [...contracts, ...owner]) {
     if (restricted && !tool.producer) continue
     const { method, path } = tool.rest
     const parameters: object[] = []
@@ -30,6 +41,7 @@ export function openapi(restricted = false) {
       operationId: tool.name, summary: tool.description, parameters, security, tags: [tool.scope.split(':')[0]],
       ...(method !== 'GET' && { requestBody: { required: true, content: { 'application/json': { schema } } } }),
       responses: {
+        ...(tool.name === 'owner_inbox_send' && { 201: { description: 'Сообщение сохранено в очереди' } }),
         200: { description: 'Результат операции', content: { 'application/json': { schema: { type: 'object', additionalProperties: true } } } },
         default: { description: 'Ошибка', content: { 'application/json': { schema: { type: 'object', properties: {
           code: { type: 'string' }, message: { type: 'string' }, currentRevision: { type: 'integer' },
