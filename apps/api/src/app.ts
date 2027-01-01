@@ -4,6 +4,7 @@ import { handleMcp } from './mcp'
 import type { Store } from './store'
 import { itemInput } from './validation'
 import { initialize } from './registry'
+import { startPushWorker } from './push-worker'
 import { openapi } from './contracts'
 import { DomainError } from './domain'
 import { rest, restError } from './rest'
@@ -31,7 +32,9 @@ export function createApp(store: Store, secret: string) {
   initialize(store)
   const expected = Buffer.from(`Bearer ${secret}`)
 
+  let stopWorker: (() => void) | undefined
   return new Elysia()
+    .onStart(() => { stopWorker = startPushWorker(store.db) })
     .onRequest(({ request }) => {
       if (request.method === 'GET' && new URL(request.url).pathname === '/health') return
       const auth = Buffer.from(request.headers.get('authorization') ?? '')
@@ -63,5 +66,5 @@ export function createApp(store: Store, secret: string) {
       if (request.method !== 'POST') return error(405, 'Допустим только POST', { Allow: 'POST' })
       return handleMcp(request, store, actor(request))
     }, { parse: 'none' })
-    .onStop(() => store.close())
+    .onStop(() => { stopWorker?.(); store.close() })
 }

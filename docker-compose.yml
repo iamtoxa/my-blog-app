@@ -9,9 +9,12 @@ services:
       API_PORT: '4000'
       API_SECRET: ${API_SECRET:?Set API_SECRET}
       DATABASE_PATH: /data/blog.sqlite
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     volumes:
       - blog-data:/data
-    networks: [private]
+    networks: [private, push-egress]
     healthcheck:
       test: ['CMD', 'bun', '-e', "if (!(await fetch('http://127.0.0.1:4000/health')).ok) process.exit(1)"]
       interval: 15s
@@ -46,6 +49,7 @@ services:
       retries: 5
       start_period: 5s
 networks:
+  push-egress: {}
   private:
     internal: true
 volumes:

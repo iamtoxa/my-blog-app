@@ -1,5 +1,8 @@
 import { Database } from 'bun:sqlite'
 import { writeFileSync } from 'node:fs'
+import { cleanup as cleanupArtifacts, initArtifacts } from './artifacts'
+import { initPush } from './push-queue'
+import { assistantCategories, assistantStatuses } from '@blog/shared'
 
 const additions = {
   updatedAt: "TEXT NOT NULL DEFAULT ''",
@@ -33,8 +36,8 @@ const additions = {
 
 // Serialize the committed SQLite snapshot (including WAL pages), not just the main file.
 // BEGIN IMMEDIATE prevents another writer changing it between backup and migration.
-function backup(db: Database, path: string) {
-  const target = `${path}.pre-v2-${crypto.randomUUID()}.sqlite`
+function backup(db: Database, path: string, version: number) {
+  const target = `${path}.pre-v${version === 2 ? 3 : 2}-${crypto.randomUUID()}.sqlite`
   writeFileSync(target, db.serialize(), { flag: 'wx', mode: 0o600, flush: true })
   const copy = new Database(target, { readonly: true, strict: true })
   try {
@@ -50,11 +53,33 @@ export function migrate(db: Database, path: string) {
   db.run('PRAGMA foreign_keys = ON')
   db.transaction(() => {
     const version = db.query<{ user_version: number }, []>('PRAGMA user_version').get()!.user_version
-    if (version === 2) return
-    if (version > 2) throw new Error('Версия базы данных новее поддерживаемой')
+    if (version === 3) return cleanupArtifacts(db, new Date().toISOString())
+    if (version > 3) throw new Error('Версия базы данных новее поддерживаемой')
     const legacy = db.query("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'items'").get()
-    if (legacy && path && path !== ':memory:') backup(db, path)
+    if (legacy && path && path !== ':memory:') backup(db, path, version)
+    if (version < 2) migrateV2(db)
+    db.run(`CREATE TABLE assistant_events (
+      seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE,
+      category TEXT NOT NULL CHECK(category IN ('${assistantCategories.join("','")}')),
+      status TEXT NOT NULL CHECK(status IN ('${assistantStatuses.join("','")}')),
+      severity TEXT NOT NULL CHECK(severity IN ('info','success','attention','urgent')),
+      title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 140), body TEXT NOT NULL CHECK(length(body) BETWEEN 1 AND 10000),
+      createdAt TEXT NOT NULL, occurredAt TEXT NOT NULL, readAt TEXT,
+      actorKind TEXT NOT NULL CHECK(actorKind IN ('producer','owner','system')), operationId TEXT,
+      pushPolicy TEXT NOT NULL CHECK(pushPolicy IN ('default','silent')),
+      related TEXT NOT NULL CHECK(json_type(related)='array'), summary TEXT NOT NULL CHECK(json_type(summary)='object')
+    ) STRICT;
+    CREATE INDEX assistant_recent ON assistant_events(occurredAt DESC,seq DESC);
+    CREATE INDEX assistant_unread ON assistant_events(seq) WHERE readAt IS NULL;
+    CREATE INDEX assistant_operation ON assistant_events(operationId,occurredAt DESC,seq DESC);
+    CREATE INDEX assistant_rate ON assistant_events(actorKind,createdAt)`)
+    initPush(db)
+    initArtifacts(db)
+    db.run('PRAGMA user_version = 3')
+  }).immediate()
+}
 
+export function migrateV2(db: Database) {
     db.run(`CREATE TABLE IF NOT EXISTS items (
       id TEXT PRIMARY KEY NOT NULL,
       title TEXT NOT NULL,
@@ -109,5 +134,4 @@ export function migrate(db: Database, path: string) {
       CREATE UNIQUE INDEX items_external_id ON items(externalPlatform, externalAccountId, externalMediaId)
         WHERE externalPlatform IS NOT NULL AND externalAccountId IS NOT NULL AND externalMediaId IS NOT NULL;
       PRAGMA user_version = 2`)
-  }).immediate()
 }

@@ -33,6 +33,13 @@ export const routes = {
   link_experiment_item: route('POST', 'experiments/:experimentId/link', 'experiments:write'),
   unlink_experiment_item: route('POST', 'experiments/:experimentId/unlink', 'experiments:write'),
   conclude_experiment: route('POST', 'experiments/:id/conclude', 'experiments:write'),
+  create_assistant_event: route('POST', 'assistant/events', 'assistant:write'),
+  list_assistant_events: route('GET', 'assistant/events', 'assistant:read', `category status operationId unread dateFrom dateTo search ${page}`),
+  get_assistant_event: route('GET', 'assistant/events/:id', 'assistant:read'),
+  begin_assistant_artifact: route('POST', 'assistant/artifacts/begin', 'assistant:artifact_write'),
+  upload_assistant_artifact_chunk: route('POST', 'assistant/artifacts/:uploadId/chunks', 'assistant:artifact_write'),
+  get_assistant_artifact_upload: route('GET', 'assistant/artifacts/:uploadId/upload', 'assistant:artifact_write'),
+  complete_assistant_artifact: route('POST', 'assistant/artifacts/:uploadId/complete', 'assistant:artifact_write'),
 }
 export type Operation = keyof typeof routes
 export const legacyScopes = {
@@ -40,7 +47,8 @@ export const legacyScopes = {
   create_idea: 'items:create', create_publication: 'items:create', update_idea: 'items:update', update_publication: 'items:update',
   schedule_idea: 'items:update', unschedule_publication: 'items:update', delete_idea: 'items:delete', delete_publication: 'items:delete',
 }
-export const producerScopes = ['items:read', 'items:create', 'items:update', 'settings:read', 'analytics:read', 'analytics:write', 'experiments:read', 'experiments:write']
+export const producerScopes = ['items:read', 'items:create', 'items:update', 'settings:read', 'analytics:read', 'analytics:write', 'experiments:read', 'experiments:write',
+  'assistant:read', 'assistant:write', 'assistant:artifact_write']
 export function canProduce(name: string) {
   const scope = Object.hasOwn(routes, name) ? routes[name as Operation].scope :
     Object.hasOwn(legacyScopes, name) ? legacyScopes[name as keyof typeof legacyScopes] : ''

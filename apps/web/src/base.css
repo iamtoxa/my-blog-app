@@ -11,7 +11,14 @@
   --line: #e6e5e0;
   --shadow: 0 2px 3px #31291605, 0 1px 2px #31291603;
 }
-body { min-width: 320px; margin: 0; font-size: 14px; font-weight: 550; }
+body {
+  min-width: 320px; margin: 0; font-size: 14px; font-weight: 550;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+#offline { padding: 10px 16px; text-align: center; color: #75351c; background: #ffead9; font-size: 13px; font-weight: 700; }
+@media (display-mode: standalone) {
+  html { scroll-padding-block: 16px max(24px, env(safe-area-inset-bottom)); }
+}
 button { cursor: pointer; font-weight: 650; touch-action: manipulation; transition: background-color .15s, color .15s, box-shadow .15s, transform .15s; }
 button:disabled { opacity: .6; cursor: default; }
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid #e96849; outline-offset: 2px; }

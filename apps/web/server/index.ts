@@ -8,6 +8,12 @@ const bff = createBff({
   producerToken: env.MCP_PRODUCER_TOKEN, apiToken: env.API_TOKEN,
 })
 const dist = new URL('../dist/', import.meta.url)
+const pwaFiles = new Map([
+  ['/manifest.webmanifest', 'application/manifest+json; charset=utf-8'],
+  ['/sw.js', 'text/javascript; charset=utf-8'],
+  ['/icon-192.png', 'image/png'], ['/icon-512.png', 'image/png'],
+  ['/icon-maskable.png', 'image/png'], ['/apple-touch-icon.png', 'image/png'],
+])
 const server = Bun.serve({
   port: Number(env.WEB_PORT || 3000), hostname: local ? '127.0.0.1' : '0.0.0.0',
   maxRequestBodySize: 1024 * 1024,
@@ -19,12 +25,15 @@ const server = Bun.serve({
       response.headers.set('cache-control', 'no-store')
       return response
     }
-    if (path === '/' || /^\/(?:assets|art)\/[\w.-]+\.(?:css|js|woff2|svg)$/.test(path) || path === '/logo.svg') {
+    const type = pwaFiles.get(path)
+    if (type || path === '/' || /^\/(?:assets|art)\/[\w.-]+\.(?:css|js|woff2|svg)$/.test(path) || path === '/logo.svg') {
       const file = Bun.file(new URL(path === '/' ? 'index.html' : path.slice(1), dist))
       if (await file.exists()) return new Response(file, { headers: {
         'Content-Security-Policy': "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'",
         'X-Content-Type-Options': 'nosniff',
-        'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+        ...(type && { 'Content-Type': type }),
+        'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
+          : path === '/' || path === '/sw.js' ? 'no-store' : 'no-cache',
       } })
     }
     return new Response(null, { status: 404 })

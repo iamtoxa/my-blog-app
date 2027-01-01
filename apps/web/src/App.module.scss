@@ -4,13 +4,21 @@
 .top { background: #fff; border-bottom: 1px solid var(--line); }
 .bar {
   display: flex; align-items: center; flex-wrap: wrap; gap: 0 10px; padding-top: 10px;
-  nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; order: 4; margin-top: 7px; }
+  nav { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); width: 100%; order: 4; margin-top: 7px; }
+  @media (max-width: 599px) {
+    nav button:nth-child(-n+3) { grid-column: span 4; }
+    nav button:nth-child(n+4) { grid-column: span 3; font-size: clamp(9px, 2.67vw, 12px); letter-spacing: -.035em; }
+  }
   nav button {
     @include center; flex-direction: column; position: relative; gap: 3px; height: 54px; color: #625f58; font-weight: 700; font-size: clamp(11px, 3.2vw, 13px);
     &:hover { color: #272521; }
     &[aria-pressed=true] { color: #bc3d26; background: #fff6f1; border-radius: 9px 9px 0 0; }
     &[aria-pressed=true]::after { content: ''; position: absolute; inset: auto 0 -1px; border-bottom: 3px solid; border-radius: 2px; }
   }
+}
+.navIcon {
+  position: relative;
+  b { position: absolute; top: -8px; left: 11px; border-radius: 12px; min-width: 16px; padding: 1px 3px; background: #b93821; color: white; font: 800 10px/14px 'Manrope Variable', sans-serif; }
 }
 .logo { @include center; gap: 8px; font-size: 25px; letter-spacing: -1.35px; font-weight: 850; img { width: 36px; } }
 .profile { position: relative; margin-left: auto; overflow-wrap: anywhere; }
@@ -153,8 +161,8 @@
 }
 @media (min-width: 600px) {
   .wrap { width: min(100% - 56px, 1460px); }
-  .bar nav { grid-template-columns: 1fr 1fr 1.24fr 1fr 1.28fr 1fr; }
-  .bar nav button { font-size: clamp(11px, 1.65vw, 14px); height: 58px; }
+  .bar nav { grid-template-columns: 1fr 1fr 1fr 1.28fr 1fr 1.28fr 1fr; }
+  .bar nav button { font-size: clamp(10px, 1.57vw, 14px); height: 58px; }
   .cell { min-height: 65px; }
   .dialog { margin: auto; border-radius: 22px; form { padding: 26px; } }
   .row { flex-direction: row; align-items: center; gap: 16px; padding: 14px; .metadata { width: 130px; flex-shrink: 0; } }
@@ -163,7 +171,8 @@
 @media (min-width: 860px) {
   .wrap { width: min(100% - 6vw, 1460px); }
   .bar nav { display: flex; justify-content: space-between; }
-  .bar nav button { flex-direction: row; gap: 6px; white-space: nowrap; height: 48px; padding: 0 4px; }
+  .bar nav button { flex-direction: row; gap: 6px; white-space: nowrap; height: 48px; padding: 0 4px; font-size: clamp(12px, 1.36vw, 14px); }
+  .navIcon b { top: -14px; }
   .logo { font-size: 28px; img { width: 40px; } }
   .avatar { img { width: 40px; } svg { display: block; width: 16px; } }
   .toolbar { flex-direction: row; align-items: center; justify-content: space-between; padding: 32px 0 24px; }
@@ -222,7 +231,7 @@
   }
   .more { @include surface; width: 100%; margin-top: 16px; height: 43px; font-size: 14px; gap: 10px; &:hover { background: #f5f4ef; } svg { width: 16px; } }
 }
-@media (min-width: 1220px) {
+@media (min-width: 1330px) {
   .bar {
     height: 78px; padding: 0; gap: 18px; flex-wrap: nowrap;
     nav { width: auto; order: 0; align-self: stretch; margin: 0; gap: clamp(5px, 1vw, 22px); }

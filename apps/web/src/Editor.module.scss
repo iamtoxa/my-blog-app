@@ -3,6 +3,7 @@
   width: 100%; max-width: 100%; max-height: 96dvh; margin: auto auto 0; padding: 0;
   color: inherit; background: white; border-radius: 22px 22px 0 0; box-shadow: 0 18px 80px #30210f23;
   overflow: hidden; overflow-wrap: anywhere;
+  > .scroll:last-child { padding-bottom: env(safe-area-inset-bottom); }
   &[open] { display: flex; flex-direction: column; animation: appear .18s ease-out; }
   &::backdrop { background: #211c164f; backdrop-filter: blur(2px); }
   fieldset { min-width: 0; }

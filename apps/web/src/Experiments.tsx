@@ -1,8 +1,9 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
+import { create } from 'zustand'
 import { ArrowLeft, ChevronRight, Link2, Pencil, Plus, Unlink } from 'lucide-react'
 import type { CardSummary } from '@blog/shared'
 import { useCommand, useV2 } from './v2'
-import { channelName } from './model'
+import { channelName, useUI } from './model'
 import { age, metrics, pointName, sourceName, Status, utc, type Source } from './AnalyticsShared'
 import app from './App.module.scss'
 import s from './Experiments.module.scss'
@@ -49,8 +50,15 @@ function Badge({ status }: Pick<Experiment, 'status'>) {
   return <span className={s.badge} data-state={status}>{states[status]}</span>
 }
 
+const useExperimentLink = create<{ id: string | null }>(() => ({ id: null }))
+export function openExperiment(id: string) {
+  useExperimentLink.setState({ id })
+  useUI.getState().navigate('experiments')
+}
+
 export function Experiments() {
-  const [view, setView] = useState<string | null>(null)
+  const [view, setView] = useState(() => useExperimentLink.getState().id)
+  useEffect(() => { useExperimentLink.setState({ id: null }) }, [])
   const [status, setStatus] = useState('')
   const [topicId, setTopicId] = useState('')
   const page = usePage()

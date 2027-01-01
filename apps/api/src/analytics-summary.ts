@@ -16,7 +16,7 @@ type Item = Pick<Card, 'id' | 'title' | 'format' | 'topicId' | 'publishedAt' | '
 type Row = { item: Item; snapshot: PublicationSnapshot | null }
 
 // Search for the first instant of the local day instead of assuming a fixed offset or 24-hour days.
-function boundary(date: string, local: ReturnType<typeof localClock>) {
+export function boundary(date: string, local: ReturnType<typeof localClock>) {
   const day = Date.parse(date)
   let low = day - 86_400_000
   let high = day + 86_400_000

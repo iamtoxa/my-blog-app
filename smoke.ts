@@ -21,7 +21,7 @@ const producer = crypto.randomUUID()
 const apiToken = crypto.randomUUID()
 const password = crypto.randomUUID()
 const start = (entry: string, env: Record<string, string>) => Bun.spawn(['bun', entry], {
-  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, ...env },
+  env: { ...process.env, LOCAL_DEV: 'true', API_SECRET: secret, VAPID_PRIVATE_KEY: '', VAPID_PUBLIC_KEY: '', VAPID_SUBJECT: '', ...env },
   stdout: 'ignore', stderr: 'ignore', timeout: 90000, killSignal: 'SIGKILL',
 })
 async function ready(base: string, server: ReturnType<typeof start>) {
@@ -257,9 +257,80 @@ async function smoke(page: Page) {
   await row.getByRole('button', { name: 'История и новый замер' }).click()
   await row.getByRole('region', { name: 'Замеры публикации' }).getByText('825').waitFor()
   await layout('Measurement history')
+  const manifest = await (await page.request.get(origin + '/manifest.webmanifest')).json()
+  assert.equal(manifest.display, 'standalone')
+  for (const icon of manifest.icons) {
+    const png = await (await page.request.get(origin + icon.src)).body()
+    assert.equal(`${png.readUInt32BE(16)}x${png.readUInt32BE(20)}`, icon.sizes)
+  }
+  await page.evaluate(async () => { await navigator.serviceWorker.ready })
+  const reportPage = await page.context().newPage()
+  await reportPage.setContent('<meta charset="utf-8"><h1>Проверка отчёта</h1>' +
+    Array.from({ length: 180 }, (_, i) => `<p>Тестовая строка ${i + 1}</p>`).join(''))
+  const pdf = await reportPage.pdf({ format: 'A4' })
+  await reportPage.close()
+  const sha256 = Bun.CryptoHasher.hash('sha256', pdf, 'hex')
+  const { uploadId } = await tool('begin_assistant_artifact', { fileName: 'Отчёт.pdf', mimeType: 'application/pdf',
+    sizeBytes: pdf.length, sha256, idempotencyKey: 'fixture' }, producer)
+  const indices: number[] = []
+  for (let offset = 0; offset < pdf.length; offset += 8192) {
+    const bytes = pdf.subarray(offset, offset + 8192)
+    const chunk = { uploadId, index: indices.length, base64: bytes.toString('base64'), chunkSha256: Bun.CryptoHasher.hash('sha256', bytes, 'hex') }
+    await tool('upload_assistant_artifact_chunk', chunk, producer)
+    if (!offset) assert.equal((await tool('upload_assistant_artifact_chunk', chunk, producer)).action, 'unchanged')
+    indices.push(chunk.index)
+  }
+  assert(indices.length > 1)
+  assert.deepEqual((await tool('get_assistant_artifact_upload', { uploadId }, producer)).receivedIndices, indices)
+  const { artifactId } = await tool('complete_assistant_artifact', { uploadId }, producer)
+  const eventInput = { category: 'analysis', status: 'partial', title: 'Отчёт с вложением', body: 'Доступны не все показатели.',
+    idempotencyKey: 'smoke:analysis', related: [{ kind: 'artifact', id: artifactId }, { kind: 'item', id: item.id, label: 'Перейти к публикации' }] }
+  const { event } = await tool('create_assistant_event', eventInput, producer)
+  assert.equal((await tool('create_assistant_event', eventInput, producer)).action, 'unchanged')
+  await click('Ассистент')
+  await text(eventInput.title).waitFor()
+  for (const width of [375, 393, 402, 440, 860, 1440]) {
+    await page.setViewportSize({ width, height: 875 })
+    await layout('Assistant')
+    if (process.argv.includes('--screenshots') && width === 402) await page.screenshot({ path: '.turbo/assistant.png' })
+  }
+  await text('Уведомления').click()
+  await text('Как установить «Перо»').waitFor()
+  const [preferences] = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/assistant/notification-settings') && r.request().method() === 'PATCH'),
+    page.getByRole('switch', { name: 'Промежуточные этапы' }).click(),
+  ])
+  assert.equal((await preferences.json()).settings.progress, true)
+  await page.getByRole('switch', { name: 'Промежуточные этапы', checked: true, disabled: false }).waitFor()
+  await click('Профиль')
+  await click('Выйти')
+  await button('Войти').waitFor()
+  const file = `${origin}/api/v2/assistant/artifacts/${artifactId}/file`
+  assert.equal((await fetch(file)).status, 401)
+  assert.equal((await fetch(file, { headers: { authorization: `Bearer ${apiToken}` } })).status, 403)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto(`${origin}/?assistant=${event.id}`)
+  await page.getByLabel('Пароль').fill(password)
+  await click('Войти')
+  await dialog.getByText(eventInput.title).waitFor()
+  await dialog.getByRole('button', { name: 'Отметить непрочитанным' }).waitFor()
+  assert((await tool('get_assistant_event', { id: event.id }, producer)).event.readAt)
+  assert.equal((await tool('list_assistant_events', { unread: true }, producer)).unreadCount, 0)
+  const preview = await page.request.get(file)
+  assert.match(preview.headers()['content-disposition'], /^inline/)
+  assert.equal(preview.headers()['content-type'], 'application/pdf')
+  assert.equal(preview.headers()['x-content-type-options'], 'nosniff')
+  assert.equal(Bun.CryptoHasher.hash('sha256', await preview.body(), 'hex'), sha256)
+  const download = await page.request.get(file + '?download=true')
+  assert.equal(download.headers()['cache-control'], 'no-store')
+  assert.match(download.headers()['content-disposition'], /^attachment/)
+  assert.equal(Bun.CryptoHasher.hash('sha256', await download.body(), 'hex'), sha256)
+  assert.deepEqual(await page.evaluate(() => caches.keys()), [])
+  await dialog.getByRole('button', { name: 'Перейти к публикации' }).click()
+  await page.waitForFunction(title => Array.from(document.querySelectorAll('dialog input,dialog textarea')).some(el => (el as HTMLInputElement).value === title), media)
   await page.goto(origin + '/api/docs')
   await page.locator('.swagger-ui .opblock').first().waitFor({ timeout: 10000 })
-  assert.equal(await page.locator('.swagger-ui .opblock').count(), 29)
+  assert.equal(await page.locator('.swagger-ui .opblock').count(), 36)
   assert.deepEqual(errors, [])
 }
 
@@ -273,7 +344,8 @@ try {
   await Promise.all([ready(api, servers[0]), ready(origin, servers[1])])
   const browser = await chromium.launch({ channel: 'chrome', timeout: 15000 })
   try {
-    const page = await browser.newPage({ viewport: { width: 1440, height: 980 } })
+    const context = await browser.newContext({ viewport: { width: 1440, height: 980 } })
+    const page = await context.newPage()
     const timer = setTimeout(() => void page.close(), 55000)
     try { await smoke(page) } finally { clearTimeout(timer) }
   } finally { await browser.close() }
@@ -281,4 +353,4 @@ try {
   for (const server of servers) server.kill('SIGKILL')
   await Promise.all(servers.map(server => server.exited))
 }
-console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics and producer access OK')
+console.log('Chrome: responsive V1 roundtrip, V2 planning, comments, production, settings, experiments, analytics, producer access, PWA, Assistant deep link and private PDF OK')

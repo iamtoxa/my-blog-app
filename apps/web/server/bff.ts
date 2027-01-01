@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { canProduce, matchRoute, producerScopes } from '@blog/shared'
+import { canProduce, matchRoute, ownerRoute, producerScopes } from '@blog/shared'
 
 export type Config = { api: string; secret: string; token: string; password: string; origin: string; local: boolean; producerToken?: string; apiToken?: string }
 const ttl = 7 * 86400
@@ -46,10 +46,10 @@ export function createBff(config: Config) {
     try {
       const res = await fetch(api + path, {
         method: req.method, headers, body: req.body ? await req.arrayBuffer() : undefined,
-        redirect: 'error', signal: AbortSignal.timeout(10000),
+        redirect: 'error', signal: AbortSignal.timeout(path.split('?')[0].endsWith('/file') ? 120000 : 10000),
       })
       const outgoing = new Headers({ 'cache-control': 'no-store' })
-      for (const key of ['content-type', 'allow', 'mcp-protocol-version']) {
+      for (const key of ['content-type', 'content-disposition', 'x-content-type-options', 'allow', 'mcp-protocol-version']) {
         const value = res.headers.get(key)
         if (value) outgoing.set(key, value)
       }
@@ -132,6 +132,12 @@ export function createBff(config: Config) {
       const limit = direct && rateLimit('rest')
       if (limit) return limit
       if (path === '/api/v2/openapi.json' && method === 'GET' && !url.search) return proxy(req, path, direct ? 'producer' : 'owner')
+      const sessionRoute = ownerRoute(method, path)
+      if (sessionRoute) {
+        if (direct) return problem(403, 'Нужна сессия владельца')
+        if (url.search && !(sessionRoute.kind === 'file' && url.search === '?download=true')) return problem(400, 'Неизвестный параметр запроса')
+        return proxy(req, path + url.search)
+      }
       const match = matchRoute(method, path)
       if (!match) return problem(404, 'Неизвестный маршрут или метод')
       if (direct && !canProduce(match.name)) return problem(403, 'Недостаточно прав')

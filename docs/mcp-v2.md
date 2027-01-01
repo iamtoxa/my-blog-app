@@ -7,7 +7,7 @@
 - Сессия владельца (`HttpOnly`) — веб-интерфейс и полный REST. Для записи браузером требуются `Origin` из `PUBLIC_ORIGIN` и `X-Pero: 1`. Полный `MCP_TOKEN` — только `/mcp`, права владельца. Сохраните его для старого клиента до согласованного перехода.
 - `MCP_PRODUCER_TOKEN` — только `/mcp`; `API_TOKEN` — только прямой REST V2. Задайте **разные** значения в секретах `web`, не передавайте их клиентскому JS. Оба опциональны: пустая переменная отключает соответствующий канал. Заголовок `Authorization: Bearer <значение>`; перенаправления запрещены. Лимит каждого токена — 240 запросов за 60 секунд на процесс. Смена/отзыв — пересоздать `web`, базу и `api` не трогать. `API_SECRET` — только внутри сети сервисов.
 - Авторизация привязана к каналу. `authorKind`, `origin` и контекст прав устанавливает сервер. Старый полный MCP-токен не позволяет отличить продюсера от владельца. Не передавайте ключ в URL, чат, конфигурацию агента в Git или логи.
-- Приватный Site **не обновляется** вместе с сервером. После бэкапа, деплоя и проверки чтения V1 автор и продюсер должны отдельно добавить в существующий allowlist **24 строки «да»** ниже с точными `inputSchema`, затем переключиться на ограниченный секрет и проверить обнаружение. Сохранить 10 существующих методов V1 без `delete_idea`, `delete_publication`. Никогда не загружать все инструменты автоматически. Не добавлять строки «нет». Ограничения проверяются и для прямого `tools/call`, не только при обнаружении.
+- Приватный Site **не обновляется** вместе с сервером. После бэкапа, деплоя и проверки чтения V1/V2 продюсер отдельно добавляет в существующий allowlist **семь методов Ассистента** ниже с точными `inputSchema`. Сохранить 10 методов V1 без удаления и 24 разрешённых метода V2. Итого 41 метод для ограниченного токена, 48 для полного. Не добавлять строки «нет» или UI-маршруты. Ограничения действуют и для прямого `tools/call`. [Контракты, лимиты и сценарий с PDF](assistant.md).
 
 [Машиночитаемые схемы](mcp-v2-tools.json) — массив `{name,description,inputSchema,annotations,scope,producer,rest}`. Для MCP копируются только первые четыре поля. `producer` — принадлежность allowlist, `scope` — требуемое право. Регенерация из корня: `bun apps/api/export-contracts.ts`. `bun run test` сверяет с каталогом сервера. Не все межполевые ограничения выражаются JSON Schema; действуют также проверки ниже.
 
@@ -46,6 +46,13 @@
 | `link_experiment_item` | POST `/experiments/:experimentId/link` | experiments:write | да | link, action |
 | `unlink_experiment_item` | POST `/experiments/:experimentId/unlink` | experiments:write | да | removed |
 | `conclude_experiment` | POST `/experiments/:id/conclude` | experiments:write | да | experiment |
+| `create_assistant_event` | POST `/assistant/events` | assistant:write | да | event, action, pushQueuedCount |
+| `list_assistant_events` | GET `/assistant/events` | assistant:read | да | events, nextCursor, unreadCount, cutoff |
+| `get_assistant_event` | GET `/assistant/events/:id` | assistant:read | да | event, related, artifacts |
+| `begin_assistant_artifact` | POST `/assistant/artifacts/begin` | assistant:artifact_write | да | artifactId, uploadId, maxChunkBytes, status |
+| `upload_assistant_artifact_chunk` | POST `/assistant/artifacts/:uploadId/chunks` | assistant:artifact_write | да | index, bytesReceived, action |
+| `get_assistant_artifact_upload` | GET `/assistant/artifacts/:uploadId/upload` | assistant:artifact_write | да | artifactId, status, receivedIndices, bytesReceived, expiresAt |
+| `complete_assistant_artifact` | POST `/assistant/artifacts/:uploadId/complete` | assistant:artifact_write | да | artifactId, fileName, mimeType, sizeBytes, sha256, status |
 
 ## Семантика
 

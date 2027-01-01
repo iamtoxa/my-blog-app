@@ -53,7 +53,7 @@ export function stageSteps(stage: Stage | null) {
 }
 
 export type Editor = { item?: CardSummary; date: string | null }
-export type Page = 'calendar' | 'ideas' | 'production' | 'analytics' | 'experiments' | 'settings'
+export type Page = 'calendar' | 'ideas' | 'production' | 'analytics' | 'experiments' | 'settings' | 'assistant'
 export type Section = 'active' | 'deferred' | 'rejected' | 'archive'
 export const sortNames = {
   created_desc: 'Сначала новые', updated_desc: 'Недавно изменённые', priority_desc: 'По приоритету',

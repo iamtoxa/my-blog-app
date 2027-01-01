@@ -52,9 +52,9 @@ export const tools: Tool[] = Object.entries(catalog).map(([name, op]) => {
   const readOnlyHint = name.startsWith('list_') || name.startsWith('get_')
   const inputSchema = z.toJSONSchema(op.input, { io: 'input', target: 'draft-7' }) as Tool['inputSchema']
   return { name, description: op.description, inputSchema, annotations: {
-    readOnlyHint, openWorldHint: false,
-    destructiveHint: !readOnlyHint && !/^(create_|append_|upsert_(publication|account)_snapshot)/.test(name),
-    idempotentHint: readOnlyHint || ['upsert_published_media', 'upsert_publication_snapshot', 'upsert_account_snapshot',
+    readOnlyHint, openWorldHint: name === 'create_assistant_event',
+    destructiveHint: !readOnlyHint && !/^(create_|append_|upsert_(publication|account)_snapshot|\w+_assistant_)/.test(name),
+    idempotentHint: readOnlyHint || name.includes('_assistant_') || ['upsert_published_media', 'upsert_publication_snapshot', 'upsert_account_snapshot',
       'link_experiment_item', 'unlink_experiment_item'].includes(name),
   } }
 })

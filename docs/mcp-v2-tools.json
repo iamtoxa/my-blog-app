@@ -2944,5 +2944,541 @@
       "method": "POST",
       "path": "/api/v2/experiments/:id/conclude"
     }
+  },
+  {
+    "name": "create_assistant_event",
+    "description": "Записать один фактический этап работы. Повторять с тем же ключом. Очередь не означает доставку.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "sync",
+            "idea",
+            "analysis",
+            "experiment",
+            "milestone",
+            "question",
+            "task",
+            "warning"
+          ]
+        },
+        "status": {
+          "default": "info",
+          "type": "string",
+          "enum": [
+            "started",
+            "progress",
+            "completed",
+            "partial",
+            "failed",
+            "needs_action",
+            "info",
+            "cancelled"
+          ]
+        },
+        "severity": {
+          "default": "info",
+          "type": "string",
+          "enum": [
+            "info",
+            "success",
+            "attention",
+            "urgent"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
+          "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 10000,
+          "pattern": "^[^\\u0000]+$"
+        },
+        "occurredAt": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 24,
+              "format": "date-time",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operationId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255,
+              "pattern": "^[^\\x00-\\x1f]+$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^\\x00-\\x1f]+$"
+        },
+        "pushPolicy": {
+          "default": "default",
+          "type": "string",
+          "enum": [
+            "default",
+            "silent"
+          ]
+        },
+        "related": {
+          "default": [],
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "item",
+                      "experiment",
+                      "assistant_event",
+                      "artifact"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "section"
+                  },
+                  "section": {
+                    "type": "string",
+                    "enum": [
+                      "calendar",
+                      "ideas",
+                      "production",
+                      "analytics",
+                      "experiments",
+                      "settings",
+                      "assistant"
+                    ]
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind",
+                  "section"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "analytics"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "kind"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "summary": {
+          "default": {},
+          "type": "object",
+          "properties": {
+            "publishedFound": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "publishedCreated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "publishedUpdated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "snapshotsCreated": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "checkpointsMeasured": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "creditsUsed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "creditsUsedToday": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "dailyCreditLimit": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "warningsCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "category",
+        "title",
+        "body",
+        "idempotencyKey"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:write",
+    "producer": true,
+    "rest": {
+      "method": "POST",
+      "path": "/api/v2/assistant/events"
+    }
+  },
+  {
+    "name": "list_assistant_events",
+    "description": "Лента по времени события. Даты включительно в часовом поясе блога. Фильтры сохранять при пагинации.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "enum": [
+            "sync",
+            "idea",
+            "analysis",
+            "experiment",
+            "milestone",
+            "question",
+            "task",
+            "warning"
+          ]
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "started",
+            "progress",
+            "completed",
+            "partial",
+            "failed",
+            "needs_action",
+            "info",
+            "cancelled"
+          ]
+        },
+        "operationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^\\x00-\\x1f]+$"
+        },
+        "unread": {
+          "type": "boolean"
+        },
+        "dateFrom": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "dateTo": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+        },
+        "search": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "cursor": {
+          "type": "string",
+          "maxLength": 2048,
+          "format": "base64url",
+          "contentEncoding": "base64url",
+          "pattern": "^(?:[A-Za-z0-9_-]{4})*(?:[A-Za-z0-9_-]{2,3})?$"
+        }
+      },
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:read",
+    "producer": true,
+    "rest": {
+      "method": "GET",
+      "path": "/api/v2/assistant/events"
+    }
+  },
+  {
+    "name": "get_assistant_event",
+    "description": "Прочитать событие и метаданные PDF, не меняя отметку прочтения.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:read",
+    "producer": true,
+    "rest": {
+      "method": "GET",
+      "path": "/api/v2/assistant/events/:id"
+    }
+  },
+  {
+    "name": "begin_assistant_artifact",
+    "description": "Начать загрузку PDF до 10 МиБ на 24 часа. Повторите с тем же ключом.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "fileName": {
+          "type": "string",
+          "maxLength": 255
+        },
+        "mimeType": {
+          "type": "string",
+          "const": "application/pdf"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 10485760
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        },
+        "idempotencyKey": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "pattern": "^[^\\x00-\\x1f\\x7f]+$"
+        }
+      },
+      "required": [
+        "fileName",
+        "mimeType",
+        "sizeBytes",
+        "sha256",
+        "idempotencyKey"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:artifact_write",
+    "producer": true,
+    "rest": {
+      "method": "POST",
+      "path": "/api/v2/assistant/artifacts/begin"
+    }
+  },
+  {
+    "name": "upload_assistant_artifact_chunk",
+    "description": "Загрузить часть PDF (до 24 КиБ, индексы 0–1023, без пропусков к завершению).",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "exclusiveMaximum": 1024
+        },
+        "base64": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32768
+        },
+        "chunkSha256": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{64}$"
+        }
+      },
+      "required": [
+        "uploadId",
+        "index",
+        "base64",
+        "chunkSha256"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:artifact_write",
+    "producer": true,
+    "rest": {
+      "method": "POST",
+      "path": "/api/v2/assistant/artifacts/:uploadId/chunks"
+    }
+  },
+  {
+    "name": "get_assistant_artifact_upload",
+    "description": "Проверить состояние загрузки и индексы принятых частей.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "uploadId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:artifact_write",
+    "producer": true,
+    "rest": {
+      "method": "GET",
+      "path": "/api/v2/assistant/artifacts/:uploadId/upload"
+    }
+  },
+  {
+    "name": "complete_assistant_artifact",
+    "description": "Проверить размер, сигнатуру и SHA-256 PDF и завершить загрузку.",
+    "inputSchema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "uploadId": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        }
+      },
+      "required": [
+        "uploadId"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "openWorldHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true
+    },
+    "scope": "assistant:artifact_write",
+    "producer": true,
+    "rest": {
+      "method": "POST",
+      "path": "/api/v2/assistant/artifacts/:uploadId/complete"
+    }
   }
 ]

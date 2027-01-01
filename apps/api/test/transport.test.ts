@@ -32,13 +32,30 @@ async function call(name: string, args: object) {
   return result
 }
 
+test('assistant producer MCP/REST share state but not owner privileges', async () => {
+  const args = { title: 'Вопрос', category: 'question', body: 'Какой вариант?', idempotencyKey: 'q1' }
+  const created = (await call('create_assistant_event', args)).structuredContent as { event: { id: string } }
+  const path = '/api/v2/assistant/'
+  const id = created.event.id
+  expect(await (await send('POST', path + 'events', args)).json()).toMatchObject({ action: 'unchanged', event: { id, actorKind: 'producer' } })
+  expect((await call('create_assistant_event', { ...args, actorKind: 'owner' })).isError).toBe(true)
+  for (const [method, target] of [['GET', 'push/config'], ['GET', 'push/subscriptions'], ['POST', 'push/test'], ['GET', 'notification-settings'],
+    ['POST', `events/${id}/read`], ['POST', 'events/read-all'], ['GET', `artifacts/${id}/file`], ['DELETE', `push/subscriptions/${id}`]]) {
+    expect((await send(method, path + target)).status).toBe(403)
+  }
+  expect((await call('send_push', {})).structuredContent).toMatchObject({ code: 'FORBIDDEN' })
+  expect((await send('POST', path + `events/${id}/read`, {}, 'owner')).status).toBe(200)
+  expect(await (await send('GET', path + 'events?unread=false')).json()).toMatchObject({ unreadCount: 0, events: [{ id }] })
+  expect((await call('get_assistant_event', { id })).structuredContent).toMatchObject({ event: { readAt: expect.any(String) } })
+})
+
 test('catalog, generated JSON Schema, permissions and OpenAPI agree', async () => {
   const all = ListToolsResultSchema.parse(await rpc('tools/list', {}, 'owner')).tools
   const producer = ListToolsResultSchema.parse(await rpc('tools/list', {})).tools
   expect(all.map(t => t.name).sort()).toEqual([...Object.keys(routes), ...Object.keys(legacyScopes)].sort())
   expect(producer.map(t => t.name)).toEqual(all.map(t => t.name).filter(canProduce))
-  expect(producer).toHaveLength(34)
-  expect(contracts).toHaveLength(29)
+  expect(producer).toHaveLength(41)
+  expect(contracts).toHaveLength(36)
   expect(await Bun.file(new URL('../../../docs/mcp-v2-tools.json', import.meta.url)).json()).toEqual(JSON.parse(JSON.stringify(contracts)))
   const spec = await (await send('GET', '/api/v2/openapi.json')).json()
   expect(spec.openapi).toBe('3.1.0')

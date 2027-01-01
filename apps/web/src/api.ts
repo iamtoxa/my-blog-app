@@ -1,9 +1,12 @@
 import { QueryClient, useMutation } from '@tanstack/react-query'
 import { useUI } from './model'
+import { setBadge } from './pwa'
 
-function clearPrivateData() {
-  client.removeQueries({ queryKey: ['v2'] })
-  useUI.setState({ editor: null, search: '' })
+export function clearPrivateData() {
+  client.removeQueries({ predicate: query => query.queryKey[0] !== 'session' })
+  client.getMutationCache().clear()
+  useUI.setState(useUI.getInitialState(), true)
+  void setBadge(0)
 }
 
 export const client = new QueryClient({ defaultOptions: { queries: { retry: 1 } } })
@@ -18,7 +21,6 @@ export async function request<T>(path: string, method = 'GET', body?: unknown): 
   if (!res.ok) {
     if (res.status === 401 && path !== 'session') {
       client.setQueryData(['session'], { authenticated: false, protected: true })
-      clearPrivateData()
     }
     const data = await res.json().catch(() => null)
     throw Object.assign(new Error(data?.error ?? 'Не удалось выполнить запрос'), { code: data?.code, currentRevision: data?.currentRevision })
@@ -31,9 +33,10 @@ export function useSessionAction() {
     mutationFn: (password?: string) => password === undefined
       ? request<void>('session', 'DELETE').then(() => ({ authenticated: false, protected: true }))
       : request<Session>('session', 'POST', { password }),
-    onSuccess: session => {
+    onSuccess: async session => {
+      await client.cancelQueries({ queryKey: ['session'] })
+      if (!session.authenticated) history.replaceState(null, '', '/')
       client.setQueryData(['session'], session)
-      if (!session.authenticated) clearPrivateData()
     },
   })
 }

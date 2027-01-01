@@ -1,11 +1,13 @@
 import { canProduce, routes, type Operation, type Actor } from '@blog/shared'
 import { core } from './core'
+import { assistant } from './assistant'
+import { artifacts } from './artifacts'
 import { analytics, initAnalytics } from './analytics'
 import { experiments, experimentLinksForItem, initExperiments } from './experiments'
 import type { Store } from './store'
 import { fail } from './domain'
 
-export const operations = { ...core, ...analytics, ...experiments } satisfies Record<Operation, unknown>
+export const operations = { ...core, ...analytics, ...experiments, ...assistant, ...artifacts } satisfies Record<Operation, unknown>
 export function initialize(store: Store) {
   store.db.transaction(() => {
     initAnalytics(store.db)

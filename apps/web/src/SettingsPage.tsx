@@ -6,6 +6,7 @@ import { request, type Session } from './api'
 import { useCommand, useV2 } from './v2'
 import { weekdays } from './model'
 import { QueryStatus } from './Workspace'
+import { Notifications } from './Notifications'
 import ui from './App.module.scss'
 import s from './SettingsPage.module.scss'
 
@@ -69,6 +70,7 @@ export function SettingsPage() {
   const [edit, select] = useState<string>()
   return <div className={s.page}>
     <h1>Настройки</h1>
+    <div className="col-span-full min-w-0"><Notifications/></div>
     <QueryStatus query={blog}/>
     {blog.data && <Plan settings={blog.data.settings}/>}
     <div className="grid gap-4 min-w-0">

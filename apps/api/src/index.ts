@@ -14,4 +14,4 @@ const local = Bun.env.LOCAL_DEV === 'true'
 const demo = local && Bun.env.DEMO_DATA === 'true' && !(await Bun.file(path).exists())
 const store = openStore(path)
 if (demo) (await import('./demo')).seed(store)
-createApp(store, secret).listen({ port, hostname: local ? '127.0.0.1' : '0.0.0.0' })
+createApp(store, secret).listen({ port, maxRequestBodySize: 1024 * 1024, hostname: local ? '127.0.0.1' : '0.0.0.0' })
